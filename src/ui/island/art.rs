@@ -3,6 +3,35 @@ use super::*;
 // Draw the symbol and its transient hover surface on the same subpixel grid.
 const SCALE: i32 = 6;
 const WHITE: u32 = 0xffffff;
+// Keep a corner-bound plate the same distance from the panel edge as its sides.
+const PLATE_MARGIN: f32 = 1.5;
+
+// The expanded panel in the control's local coordinates. Plate corners near
+// the panel rim follow its curve instead of being cut by it afterwards.
+#[derive(Clone, Copy)]
+pub(super) struct Panel {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub radius: f32,
+}
+
+impl Panel {
+    fn region(self) -> HRGN {
+        let radius = (self.radius - PLATE_MARGIN).max(0.);
+        unsafe {
+            CreateRoundRectRgn(
+                px(self.left + PLATE_MARGIN),
+                px(self.top + PLATE_MARGIN),
+                px(self.right - PLATE_MARGIN) + 1,
+                px(self.bottom - PLATE_MARGIN) + 1,
+                px(2. * radius),
+                px(2. * radius),
+            )
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::ui) enum Symbol {
@@ -34,7 +63,7 @@ fn px(value: f32) -> i32 {
     (value * SCALE as f32).round() as i32
 }
 
-fn rounded(dc: HDC, bounds: [f32; 4], radius: f32, color: u32) {
+fn plate(dc: HDC, bounds: [f32; 4], radius: f32, color: u32, panel: Option<Panel>) {
     let [x, y, w, h] = bounds;
     unsafe {
         let region = CreateRoundRectRgn(
@@ -45,14 +74,22 @@ fn rounded(dc: HDC, bounds: [f32; 4], radius: f32, color: u32) {
             px(2. * radius),
             px(2. * radius),
         );
-        if !region.is_null() {
-            let brush = CreateSolidBrush(color);
-            if !brush.is_null() {
-                FillRgn(dc, region, brush);
-                DeleteObject(brush);
-            }
-            DeleteObject(region);
+        if region.is_null() {
+            return;
         }
+        if let Some(panel) = panel {
+            let rim = panel.region();
+            if !rim.is_null() {
+                CombineRgn(region, region, rim, RGN_AND);
+                DeleteObject(rim);
+            }
+        }
+        let brush = CreateSolidBrush(color);
+        if !brush.is_null() {
+            FillRgn(dc, region, brush);
+            DeleteObject(brush);
+        }
+        DeleteObject(region);
     }
 }
 
@@ -300,13 +337,20 @@ pub(super) fn draw(
     focused: bool,
     pressed: bool,
     tilt: f32,
+    panel: Option<Panel>,
 ) {
     let active = if focused || pressed { 1. } else { hover };
     if active > 0. {
         paint_control(target, rect, |dc, w, h| {
             if w > 4. && h > 2. {
                 let shade = mix(BG, if focused { FOCUS_BG } else { HOVER_BG }, active);
-                rounded(dc, [1.5, 1., w - 3., h - 2.], ROW_RADIUS as f32, shade);
+                plate(
+                    dc,
+                    [1.5, 1., w - 3., h - 2.],
+                    ROW_RADIUS as f32,
+                    shade,
+                    panel,
+                );
             }
         });
     } else {
@@ -328,7 +372,14 @@ pub(super) fn draw(
     .paint(ink, rect, tilt);
 }
 
-pub(super) fn tile_background(target: HDC, rect: RECT, hover: f32, focused: bool, pressed: bool) {
+pub(super) fn tile_background(
+    target: HDC,
+    rect: RECT,
+    hover: f32,
+    focused: bool,
+    pressed: bool,
+    panel: Option<Panel>,
+) {
     if hover <= 0.0 && !focused && !pressed {
         fill(target, &rect, BG);
         return;
@@ -336,7 +387,13 @@ pub(super) fn tile_background(target: HDC, rect: RECT, hover: f32, focused: bool
     let strength = if pressed || focused { 1.0 } else { hover };
     let shade = mix(BG, if focused { FOCUS_BG } else { HOVER_BG }, strength);
     paint_control(target, rect, |dc, w, h| {
-        rounded(dc, [0.0, 1.0, w, h - 2.0], ROW_RADIUS as f32, shade)
+        plate(
+            dc,
+            [0.0, 1.0, w, h - 2.0],
+            ROW_RADIUS as f32,
+            shade,
+            panel,
+        )
     });
 }
 
@@ -428,6 +485,7 @@ mod tests {
                         false,
                         false,
                         tilt,
+                        None,
                     );
                 }
                 // A horizontal line tilts in opposite directions about the same midpoint.
@@ -467,6 +525,7 @@ mod tests {
                 false,
                 false,
                 0.,
+                None,
             );
             frame.pixels().to_vec()
         };
@@ -484,5 +543,52 @@ mod tests {
         }));
         assert_eq!(hot[0], idle[0]);
         assert_eq!(render(&mut frame, 0.0), idle);
+    }
+
+    #[test]
+    fn end_plates_follow_the_panel_rim_instead_of_being_cut_by_it() {
+        const W: usize = 64;
+        const H: usize = 50;
+        let rect = RECT {
+            left: 0,
+            top: 0,
+            right: W as i32,
+            bottom: H as i32,
+        };
+        let mut frame = Bitmap::new(W as i32, H as i32).unwrap();
+        let symbol = Symbol::Category(crate::collection::Category::Media);
+        let mut render = |panel| {
+            draw(
+                frame.dc,
+                frame.dc,
+                rect,
+                symbol,
+                1.,
+                false,
+                false,
+                0.,
+                panel,
+            );
+            frame.pixels().to_vec()
+        };
+        let loose = render(None);
+        // The first bar slot sits at the panel's left edge, level with its top arc.
+        let fitted = render(Some(Panel {
+            left: 0.,
+            top: -6.,
+            right: 99.,
+            bottom: 56.,
+            radius: 32.,
+        }));
+        // DIB pixels are stored as BGR; compare them as COLORREF values.
+        let at = |pixels: &[u32], x: usize, y: usize| {
+            let color = pixels[y * W + x] & 0xffffff;
+            (color & 0xff) << 16 | (color & 0xff00) | (color >> 16)
+        };
+        // A plain pill reaches this corner cell; the panel-shaped plate leaves a
+        // rim margin there and still fills the middle of the button.
+        assert_eq!(at(&loose, 8, 1), HOVER_BG);
+        assert_eq!(at(&fitted, 8, 1), BG);
+        assert_eq!(at(&fitted, 20, 1), HOVER_BG);
     }
 }

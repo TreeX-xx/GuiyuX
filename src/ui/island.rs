@@ -566,6 +566,27 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
     } else {
         motion::strength(id)
     };
+    // Plates near an expanded panel's rounded ends follow its rim instead of
+    // being sliced by the final edge clip. See .agents/notes/module.md#当前工程.
+    let panel = if expanded {
+        let mut frame = RECT::default();
+        let mut control = RECT::default();
+        if unsafe { GetWindowRect(ISLAND.get(), &mut frame) } != 0
+            && unsafe { GetWindowRect(d.hwndItem, &mut control) } != 0
+        {
+            Some(art::Panel {
+                left: (frame.left - control.left) as f32,
+                top: (frame.top - control.top) as f32,
+                right: (frame.right - control.left) as f32,
+                bottom: (frame.bottom - control.top) as f32,
+                radius: frame_radius() as f32,
+            })
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     if id == HEADER && !expanded {
         // The auto-hide capsule is composited as one clipped surface.
         if capsule::active() {
@@ -603,13 +624,20 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
         _ => None,
     };
     if let Some(symbol) = symbol {
-        art::draw(dc, ink, r, symbol, hover, focused, pressed, tilt);
+        art::draw(dc, ink, r, symbol, hover, focused, pressed, tilt, panel);
         return;
     }
     if let Some(row) = row.as_ref() {
         let selected = matches!((&row.action,VIEW.get()),
             (nav::Action::Open(Shortcut::Group(group)),View::Group(open)) if *group == open);
-        art::tile_background(dc, r, if selected { 1.0 } else { hover }, focused, pressed);
+        art::tile_background(
+            dc,
+            r,
+            if selected { 1.0 } else { hover },
+            focused,
+            pressed,
+            panel,
+        );
         let label_height = 18;
         let icon_side = (r.bottom - label_height - 2).min(34).min(r.right).max(0);
         let x = (r.right - icon_side) / 2;
