@@ -1,10 +1,5 @@
 // 登录启动项见 .agents/notes/module.md「设置窗口与常驻核心」。
-use std::{
-    env, io,
-    os::windows::ffi::OsStrExt,
-    path::Path,
-    ptr::null_mut,
-};
+use std::{env, io, os::windows::ffi::OsStrExt, path::Path, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS},
     System::Registry::{
