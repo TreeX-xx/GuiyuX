@@ -17,6 +17,7 @@ const pages = {
   rules: { title: ["整理规则", "Sorting rules"], description: ["规则从上到下匹配。手动指定的分类优先。", "Rules match from top to bottom. Manually assigned groups take priority."] },
   appearance: { title: ["外观", "Appearance"], description: ["设置灵动岛的停靠方式，以及灵动岛和菜单的背景效果。", "Choose how the island docks and adjust the background of the island and its menus."] },
   language: { title: ["界面语言", "Language"], description: ["选择灵动岛、菜单和设置使用的语言。", "Choose the language for the island, menus, and settings."] },
+  startup: { title: ["启动", "Startup"], description: ["选择登录 Windows 后是否自动启动 GuiyuX。", "Choose whether GuiyuX starts when you sign in."] },
 };
 
 // Window behavior is documented in .agents/notes/module.md#设置窗口与常驻核心.
@@ -77,6 +78,18 @@ function Language({ state, run }) {
         </label>)}
     </div>
   </>;
+}
+
+function Startup({ state, run }) {
+  const t = useText();
+  return <section className="sheet">
+    <label className="setting-row switch-row">
+      <span>{t("开机自启动", "Start automatically when you sign in")}</span>
+      <input type="checkbox" role="switch" checked={state.autoStart}
+        onChange={e => run({ type: "autoStart", enabled: e.target.checked })}/><span className="switch" aria-hidden="true"/>
+    </label>
+    <p className="desktop-hint">{t("登录 Windows 后在后台启动灵动岛，不会打开设置窗口。此开关只登记当前用户。", "Starts the island in the background after you sign in to Windows. The settings window stays closed. This applies to the current user only.")}</p>
+  </section>;
 }
 
 function Settings() {
@@ -176,6 +189,7 @@ function Settings() {
           {state && page === "appearance" && <Appearance state={state} run={run} failed={failed}
             saved={appearance => setState(s => ({ ...s, appearance }))}/>}
           {state && page === "language" && <Language state={state} run={run}/>}
+          {state && page === "startup" && <Startup state={state} run={run}/>}
           <div role="status" className="notice">{status}</div>
           {error && <div role="alert" className="error">{error}</div>}
           {!state && error && <button onClick={() => { setError(""); setAttempt(n => n + 1); }}>{t("重试", "Retry")}</button>}

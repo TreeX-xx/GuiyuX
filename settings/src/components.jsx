@@ -9,6 +9,7 @@ export function useText() {
 
 const symbols = {
   collection: 0xe8b7, bar: 0xe8a9, rules: 0xe9e9, appearance: 0xe790, language: 0xe774,
+  startup: 0xe7e8,
   office: 0xe8bd, assistant: 0xe734, developer: 0xe943, design: 0xe790,
   utilities: 0xe90f, documents: 0xe8a5, images: 0xeb9f, media: 0xe768,
   archives: 0xf012, folders: 0xe8b7, other: 0xe712, right: 0xe76c,
