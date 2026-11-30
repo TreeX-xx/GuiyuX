@@ -1,12 +1,13 @@
 use super::*;
 use std::{
+    cell::RefCell,
+    collections::BTreeMap,
     ffi::OsString,
     os::windows::ffi::{OsStrExt, OsStringExt},
     path::PathBuf,
 };
 use windows_sys::Win32::UI::Shell::*;
 
-use std::cell::RefCell;
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED, WM_MOUSELEAVE};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
@@ -46,17 +47,25 @@ const HEADER: i32 = 101;
 const FIRST: i32 = 200;
 const BAR_SLOTS: usize = BAR_CAPACITY + 1;
 use tiles::PAGE_SIZE as GRID_PAGE;
-const SLOTS: usize = BAR_SLOTS + GRID_PAGE;
+const MORE_FIRST: i32 = FIRST + BAR_SLOTS as i32;
+const GROUP_FIRST: i32 = MORE_FIRST + GRID_PAGE as i32;
+const SLOTS: usize = BAR_SLOTS + 2 * GRID_PAGE;
+const GROUP_BACK: i32 = 102;
+const MORE_PREV: i32 = 302;
+const MORE_NEXT: i32 = 303;
 const PREV: i32 = 300;
 const NEXT: i32 = 301;
-const BUTTONS: [i32; SLOTS + 3] = {
-    let mut ids = [0; SLOTS + 3];
+const BUTTONS: [i32; SLOTS + 6] = {
+    let mut ids = [0; SLOTS + 6];
     ids[0] = HEADER;
     ids[1] = PREV;
     ids[2] = NEXT;
+    ids[3] = GROUP_BACK;
+    ids[4] = MORE_PREV;
+    ids[5] = MORE_NEXT;
     let mut slot = 0;
     while slot < SLOTS {
-        ids[slot + 3] = FIRST + slot as i32;
+        ids[slot + 6] = FIRST + slot as i32;
         slot += 1;
     }
     ids
@@ -70,11 +79,20 @@ struct Resize {
     closing: bool,
 }
 
+#[derive(Default)]
+struct ChildLayout {
+    name: String,
+    rect: [i32; 4],
+    visible: bool,
+}
+
 thread_local! {
+    static CHILD_LAYOUT: RefCell<BTreeMap<i32, ChildLayout>> = const { RefCell::new(BTreeMap::new()) };
     static KEYBOARD:Cell<bool>=const{Cell::new(false)};
     static TRANSITION: Cell<Option<Resize>> = const { Cell::new(None) };
     static CONTENT_ALPHA: Cell<u32> = const { Cell::new(255) };
     static FRAME_RECT: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) };
+    static PANEL_RECTS: Cell<(RECT,RECT)> = Cell::default();
     static PENDING: Cell<bool> = const { Cell::new(false) };
     static PAGE: Cell<usize> = const { Cell::new(0) };
     static FEEDBACK: Cell<Option<&'static str>> = const { Cell::new(None) };
@@ -98,13 +116,16 @@ pub(super) fn grid_key(msg: &MSG) -> bool {
     if msg.message != WM_KEYDOWN || !EXPANDED.get() || VIEW.get() == View::Home {
         return false;
     }
-    let first = nav::content_first();
     let id = unsafe { GetDlgCtrlID(msg.hwnd) };
-    let count = nav::len();
+    let (first, count, page) = if (MORE_FIRST..GROUP_FIRST).contains(&id) {
+        (MORE_FIRST, nav::more_len(), &nav::MORE_PAGE)
+    } else {
+        (GROUP_FIRST, nav::len(), &PAGE)
+    };
     if !(first..first + GRID_PAGE as i32).contains(&id) || count == 0 {
         return false;
     }
-    let index = PAGE.get() * GRID_PAGE + (id - first) as usize;
+    let index = page.get() * GRID_PAGE + (id - first) as usize;
     let next = match msg.wParam as u16 {
         VK_LEFT => index.saturating_sub(1),
         VK_RIGHT => (index + 1).min(count - 1),
@@ -114,14 +135,14 @@ pub(super) fn grid_key(msg: &MSG) -> bool {
         }
         VK_DOWN => index,
         VK_PRIOR => {
-            if PAGE.get() > 0 {
+            if page.get() > 0 {
                 index - GRID_PAGE
             } else {
                 index
             }
         }
         VK_NEXT => {
-            if (PAGE.get() + 1) * GRID_PAGE < count {
+            if (page.get() + 1) * GRID_PAGE < count {
                 (index + GRID_PAGE).min(count - 1)
             } else {
                 index
@@ -129,7 +150,7 @@ pub(super) fn grid_key(msg: &MSG) -> bool {
         }
         _ => return false,
     };
-    if PAGE.replace(next / GRID_PAGE) != next / GRID_PAGE {
+    if page.replace(next / GRID_PAGE) != next / GRID_PAGE {
         tips::dismiss();
         motion::clear_hover();
         refresh();
@@ -250,14 +271,75 @@ fn collapse(hwnd: HWND) {
     refresh();
 }
 
-fn place(hwnd: HWND, id: i32, name: &str, rect: [i32; 4], visible: bool) {
+type ChildMove = (HWND, [i32; 4], u32);
+
+fn place(
+    moves: &mut Vec<ChildMove>,
+    hwnd: HWND,
+    id: i32,
+    name: &str,
+    rect: [i32; 4],
+    visible: bool,
+) {
+    let (rename, moved, visibility_changed) = CHILD_LAYOUT.with_borrow_mut(|children| {
+        let previous = children.entry(id).or_default();
+        let rename = visible && previous.name != name;
+        let moved = visible && previous.rect != rect;
+        if rename {
+            name.clone_into(&mut previous.name);
+        }
+        if moved {
+            previous.rect = rect;
+        }
+        let visibility_changed = previous.visible != visible;
+        previous.visible = visible;
+        (rename, moved, visibility_changed)
+    });
+    if !rename && !moved && !visibility_changed {
+        return;
+    }
     unsafe {
         let child = GetDlgItem(hwnd, id);
-        if visible {
+        if rename {
             caption(child, name);
-            MoveWindow(child, rect[0], rect[1], rect[2], rect[3], 0);
         }
-        ShowWindow(child, if visible { SW_SHOWNA } else { SW_HIDE });
+        if moved || visibility_changed {
+            let mut flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW;
+            if !moved {
+                flags |= SWP_NOSIZE | SWP_NOMOVE;
+            }
+            if visibility_changed {
+                flags |= if visible {
+                    SWP_SHOWWINDOW
+                } else {
+                    SWP_HIDEWINDOW
+                };
+            }
+            moves.push((child, rect, flags));
+        }
+    }
+}
+
+fn position_children(moves: &[ChildMove]) {
+    if moves.is_empty() {
+        return;
+    }
+    // The layered frame paints every child at once. Commit the matching hit
+    // areas together so opening a grid does not expose or repaint each HWND.
+    unsafe {
+        let mut batch = BeginDeferWindowPos(moves.len() as i32);
+        for &(child, [x, y, w, h], flags) in moves {
+            if batch.is_null() {
+                break;
+            }
+            batch = DeferWindowPos(batch, child, null_mut(), x, y, w, h, flags);
+        }
+        if !batch.is_null() && EndDeferWindowPos(batch) != 0 {
+            return;
+        }
+        for &(child, [x, y, w, h], flags) in moves {
+            SetWindowPos(child, null_mut(), x, y, w, h, flags);
+        }
     }
 }
 
@@ -282,20 +364,20 @@ pub(super) fn refresh() {
     {
         let view = VIEW.get();
         let count = nav::len();
-        let size = GRID_PAGE;
-        let start = PAGE.get() * size;
-        let rows = count.saturating_sub(start).min(size);
-        let paging = count > size;
-        let category_bar = expanded && nav::toolbar();
-        let board = expanded && view == View::More;
+        let group = matches!(view, View::Group(_));
         let dock = nav::dock();
         let bar = layout::Toolbar::new(dock.edge, nav::bar_len());
         let feedback = FEEDBACK.get().is_some();
-        let footer = paging || feedback;
-        let (w, h) = if category_bar {
-            bar.size(board, count, footer)
+        let more_count = nav::more_len();
+        let base = bar.size(
+            nav::more_open(),
+            more_count,
+            more_count > GRID_PAGE || (feedback && !group),
+        );
+        let (w, h) = if expanded && group {
+            bar.with_detail(base, count, count > GRID_PAGE || feedback)
         } else if expanded {
-            (40 + tiles::width(count), tiles::height(count, footer))
+            base
         } else {
             dock.idle_size(hover, feedback)
         };
@@ -305,6 +387,13 @@ pub(super) fn refresh() {
             .edge_margin
             .map(i32::from)
             .unwrap_or(idle_margin);
+        // Switching between two full grids often changes only the contents.
+        let same_size = transition.is_some_and(|m| {
+            !m.closing && m.alpha == 1.0 && m.from == (w, h) && m.from_margin == open_margin
+        });
+        if same_size {
+            stop_transition(hwnd);
+        }
         let (w, h, gap) = if let Some(m) = TRANSITION.get() {
             let t = progress;
             let (w, h, blend, alpha) = if m.closing {
@@ -343,42 +432,66 @@ pub(super) fn refresh() {
         let frame = dock.frame(layout::work_area(), w, h, gap);
         FRAME_RECT.set(frame);
         let (w, h) = (frame.right - frame.left, frame.bottom - frame.top);
-        let (strip, body) = dock.edge.split(w, h);
-        let body = if category_bar { body } else { area(0, 0, w, h) };
+        let (strip, more, detail) = bar.panels(w, h, base);
+        PANEL_RECTS.set((more, detail));
+        let mut moves = Vec::new();
         place(
+            &mut moves,
             hwnd,
             HEADER,
-            if category_bar {
+            if expanded {
                 text.collapse
-            } else if expanded {
-                text.back
             } else {
                 text.categories
             },
-            if category_bar {
+            if expanded {
                 bar.slot(strip, bar.length - bar.padding - 32, 32)
-            } else if expanded {
-                [4, 8, 34, 44]
             } else {
                 [0, 0, w, h]
             },
             true,
         );
+        place(
+            &mut moves,
+            hwnd,
+            GROUP_BACK,
+            text.back,
+            [
+                detail.left + 4,
+                detail.top + 8,
+                (detail.right - detail.left - 4).clamp(0, 34),
+                (detail.bottom - detail.top - 8).clamp(0, 44),
+            ],
+            expanded && group,
+        );
+        let mut files = Vec::new();
         for slot in 0..SLOTS {
             let id = FIRST + slot as i32;
             let row = nav::button_row(id);
-            let rect = if category_bar && slot < BAR_SLOTS {
+            let rect = if id < MORE_FIRST {
                 bar.slot(
                     strip,
                     bar.padding + slot as i32 * (layout::CELL + bar.gap),
                     layout::CELL,
                 )
-            } else if board && slot >= BAR_SLOTS {
-                tiles::cell(body, count, slot - BAR_SLOTS)
             } else {
-                tiles::cell(area(40, 0, w, h), count, slot)
+                let (panel, n, first) = if id < GROUP_FIRST {
+                    (more, more_count, MORE_FIRST)
+                } else {
+                    (
+                        area(detail.left + 40, detail.top, detail.right, detail.bottom),
+                        count,
+                        GROUP_FIRST,
+                    )
+                };
+                let mut cell = tiles::cell(panel, n, (id - first) as usize);
+                // Keep native buttons focusable throughout the reveal, clipped to their panel.
+                cell[2] = cell[2].min(panel.right - cell[0]).max(0);
+                cell[3] = cell[3].min(panel.bottom - cell[1]).max(0);
+                cell
             };
             place(
+                &mut moves,
                 hwnd,
                 id,
                 row.as_ref()
@@ -388,23 +501,44 @@ pub(super) fn refresh() {
                 rect,
                 expanded && row.is_some(),
             );
+            if expanded
+                && let Some(nav::Row {
+                    action: nav::Action::Open(Shortcut::Item(path)),
+                    ..
+                }) = row
+            {
+                files.push(path);
+            }
         }
-        place(
-            hwnd,
-            PREV,
-            "‹",
-            [body.left + 12, body.bottom - 38, 48, 32],
-            expanded && paging && start > 0,
-        );
-        place(
-            hwnd,
-            NEXT,
-            "›",
-            [body.right - 60, body.bottom - 38, 48, 32],
-            expanded && paging && start + rows < count,
-        );
+        item_icon::set_visible(hwnd, files);
+        for (panel, n, page, prev, next) in [
+            (more, more_count, nav::MORE_PAGE.get(), MORE_PREV, MORE_NEXT),
+            (detail, count, PAGE.get(), PREV, NEXT),
+        ] {
+            let visible = expanded
+                && n > GRID_PAGE
+                && panel.bottom - panel.top >= 38
+                && panel.right - panel.left >= 120;
+            place(
+                &mut moves,
+                hwnd,
+                prev,
+                "‹",
+                [panel.left + 12, panel.bottom - 38, 48, 32],
+                visible && page > 0,
+            );
+            place(
+                &mut moves,
+                hwnd,
+                next,
+                "›",
+                [panel.right - 60, panel.bottom - 38, 48, 32],
+                visible && (page + 1) * GRID_PAGE < n,
+            );
+        }
+        position_children(&moves);
         schedule_frame(hwnd);
-        if expanded && progress == 1.0 && transition.is_some_and(|m| !m.closing) {
+        if expanded && (progress == 1.0 || same_size) && transition.is_some_and(|m| !m.closing) {
             motion::restore_pointer();
         }
     }
@@ -458,42 +592,35 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
         _ => None,
     };
     let symbol = match id {
-        HEADER if nav::toolbar() => Some(match nav::dock().edge {
+        HEADER => Some(match nav::dock().edge {
             DockEdge::Top => art::Symbol::Up,
             DockEdge::Bottom => art::Symbol::Down,
             DockEdge::Left => art::Symbol::Left,
             DockEdge::Right => art::Symbol::Right,
         }),
-        HEADER | PREV => Some(art::Symbol::Left),
-        NEXT => Some(art::Symbol::Right),
+        GROUP_BACK | PREV | MORE_PREV => Some(art::Symbol::Left),
+        NEXT | MORE_NEXT => Some(art::Symbol::Right),
         _ => None,
     };
     if let Some(symbol) = symbol {
-        art::draw(
-            dc,
-            r,
-            art::Icon { symbol, file },
-            hover,
-            focused,
-            pressed,
-            tilt,
-        );
+        art::draw(dc, ink, r, symbol, hover, focused, pressed, tilt);
         return;
     }
     if let Some(row) = row.as_ref() {
-        let shade = art::tile_background(dc, r, hover, focused, pressed);
+        let selected = matches!((&row.action,VIEW.get()),
+            (nav::Action::Open(Shortcut::Group(group)),View::Group(open)) if *group == open);
+        art::tile_background(dc, r, if selected { 1.0 } else { hover }, focused, pressed);
         let label_height = 18;
         let icon_side = (r.bottom - label_height - 2).min(34).min(r.right).max(0);
         let x = (r.right - icon_side) / 2;
         let y = (r.bottom - label_height - icon_side) / 2;
         art::emblem(
-            dc,
+            ink,
             area(x, y, x + icon_side, y + icon_side),
             art::Icon {
                 symbol: row.symbol,
                 file,
             },
-            shade,
             SILVER,
             tilt,
         );
@@ -571,53 +698,64 @@ pub(super) fn appearance_changed() {
 
 fn paint_background(dc: HDC, ink: HDC, mut r: RECT) {
     fill(dc, &r, BG);
-    if EXPANDED.get() && nav::toolbar() {
-        let edge = nav::dock().edge;
-        let (strip, body) = edge.split(r.right, r.bottom);
-        if VIEW.get() == View::More {
-            let divider = match edge {
-                DockEdge::Top => area(12, strip.bottom - 1, r.right - 12, strip.bottom),
-                DockEdge::Bottom => area(12, strip.top, r.right - 12, strip.top + 1),
-                DockEdge::Left => area(strip.right - 1, 12, strip.right, r.bottom - 12),
-                DockEdge::Right => area(strip.left, 12, strip.left + 1, r.bottom - 12),
-            };
-            fill(dc, &divider, EDGE);
-        }
-        r = body;
+    if !EXPANDED.get() {
+        return;
     }
-    if EXPANDED.get() && VIEW.get() == View::Home {
-        if let Some(message) = FEEDBACK.get() {
-            island_text(ink, r, message, 14, SILVER, DT_CENTER);
+    let edge = nav::dock().edge;
+    let (more, detail) = PANEL_RECTS.get();
+    let group = matches!(VIEW.get(), View::Group(_));
+    for (panel, visible) in [(more, nav::more_open()), (detail, group)] {
+        if !visible || panel.right <= panel.left || panel.bottom <= panel.top {
+            continue;
         }
-    } else if EXPANDED.get() {
-        let n = nav::len();
-        if n == 0 {
-            if !nav::toolbar() {
-                r.left = 40;
-            }
+        let divider = match edge {
+            DockEdge::Top => area(panel.left + 8, panel.top, panel.right - 8, panel.top + 1),
+            DockEdge::Bottom => area(
+                panel.left + 8,
+                panel.bottom - 1,
+                panel.right - 8,
+                panel.bottom,
+            ),
+            DockEdge::Left => area(panel.left, panel.top + 8, panel.left + 1, panel.bottom - 8),
+            DockEdge::Right => area(
+                panel.right - 1,
+                panel.top + 8,
+                panel.right,
+                panel.bottom - 8,
+            ),
+        };
+        fill(dc, &divider, EDGE);
+    }
+    if group && nav::len() == 0 {
+        island_text(
+            ink,
+            area(detail.left + 40, detail.top, detail.right, detail.bottom),
+            crate::language().text().empty,
+            15,
+            SILVER,
+            DT_CENTER,
+        );
+    }
+    for (mut panel, n, page) in [
+        (more, nav::more_len(), nav::MORE_PAGE.get()),
+        (detail, nav::len(), PAGE.get()),
+    ] {
+        if n > GRID_PAGE && panel.bottom - panel.top >= 40 {
+            panel.top = panel.bottom - 40;
             island_text(
                 ink,
-                r,
-                crate::language().text().empty,
-                15,
-                SILVER,
-                DT_CENTER,
-            );
-        }
-        if let Some(message) = FEEDBACK.get() {
-            r.top = r.bottom - 40;
-            island_text(ink, r, message, 14, SILVER, DT_CENTER);
-        } else if n > GRID_PAGE {
-            r.top = r.bottom - 40;
-            island_text(
-                ink,
-                r,
-                &format!("{} / {}", PAGE.get() + 1, n.div_ceil(GRID_PAGE)),
+                panel,
+                &format!("{} / {}", page + 1, n.div_ceil(GRID_PAGE)),
                 13,
                 MUTED,
                 DT_CENTER,
             );
         }
+    }
+    if let Some(message) = FEEDBACK.get() {
+        r = if group { detail } else { more };
+        r.top = (r.bottom - 40).max(r.top);
+        island_text(ink, r, message, 14, SILVER, DT_CENTER);
     }
 }
 
@@ -649,20 +787,26 @@ pub(super) unsafe extern "system" fn procedure(
             if menu::draw(d) {
                 return 1;
             }
-            draw(d, d.hDC);
-            if unsafe { GetObjectType(d.hDC) } != OBJ_MEMDC as u32 {
+            if unsafe { GetObjectType(d.hDC) } == OBJ_MEMDC as u32 {
+                draw(d, d.hDC);
+            } else {
                 schedule_frame(hwnd);
             }
             1
         }
         PRESENT => {
             PENDING.set(false);
+            item_icon::clear_paint_timer(hwnd);
             if let Err(error) = surface::present(hwnd) {
                 report(&error);
                 unsafe {
                     DestroyWindow(hwnd);
                 }
             }
+            0
+        }
+        item_icon::READY => {
+            item_icon::receive(hwnd);
             0
         }
         WM_WINDOWPOSCHANGED => {
@@ -673,7 +817,14 @@ pub(super) unsafe extern "system" fn procedure(
             }
             result
         }
-        WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOMPOSITIONCHANGED => {
+        WM_DISPLAYCHANGE
+        | WM_SETTINGCHANGE
+        | WM_FONTCHANGE
+        | WM_THEMECHANGED
+        | WM_DWMCOMPOSITIONCHANGED => {
+            if matches!(msg, WM_FONTCHANGE | WM_SETTINGCHANGE) {
+                clear_labels();
+            }
             if msg == WM_DWMCOMPOSITIONCHANGED {
                 backdrop::reset();
             }
@@ -728,6 +879,11 @@ pub(super) unsafe extern "system" fn procedure(
             refresh();
             0
         }
+        WM_TIMER if wp == item_icon::PAINT_TIMER => {
+            item_icon::clear_paint_timer(hwnd);
+            schedule_frame(hwnd);
+            0
+        }
         WM_TIMER if wp == autohide::LEAVE_TIMER => {
             autohide::check(hwnd);
             0
@@ -770,11 +926,7 @@ pub(super) unsafe extern "system" fn procedure(
             match id {
                 HEADER => {
                     if EXPANDED.get() {
-                        if nav::toolbar() {
-                            collapse(hwnd);
-                        } else {
-                            nav::back();
-                        }
+                        collapse(hwnd);
                         return 0;
                     }
                     if let Err(e) = nav::reload() {
@@ -784,17 +936,22 @@ pub(super) unsafe extern "system" fn procedure(
                     unsafe { SetForegroundWindow(hwnd) };
                     expand_home();
                 }
-                PREV | NEXT => {
-                    PAGE.set(if id == PREV {
-                        PAGE.get().saturating_sub(1)
+                GROUP_BACK => nav::back(),
+                PREV | NEXT | MORE_PREV | MORE_NEXT => {
+                    let (page, count, first) = if matches!(id, MORE_PREV | MORE_NEXT) {
+                        (&nav::MORE_PAGE, nav::more_len(), MORE_FIRST)
                     } else {
-                        (PAGE.get() + 1).min(nav::len().saturating_sub(1) / GRID_PAGE)
+                        (&PAGE, nav::len(), GROUP_FIRST)
+                    };
+                    page.set(if matches!(id, PREV | MORE_PREV) {
+                        page.get().saturating_sub(1)
+                    } else {
+                        (page.get() + 1).min(count.saturating_sub(1) / GRID_PAGE)
                     });
                     refresh();
                     unsafe {
                         windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(GetDlgItem(
-                            hwnd,
-                            nav::content_first(),
+                            hwnd, first,
                         ));
                     }
                 }
@@ -812,6 +969,9 @@ pub(super) unsafe extern "system" fn procedure(
         WM_DESTROY => {
             settings::shutdown();
             ISLAND.set(null_mut());
+            item_icon::clear_paint_timer(hwnd);
+            item_icon::reset();
+            CHILD_LAYOUT.take();
             backdrop::reset();
             drag::unregister(hwnd);
             unsafe {

@@ -62,10 +62,13 @@ fn hit(point: POINT) -> Hit {
                 continue;
             }
         }
-        if matches!(id, HEADER | PREV | NEXT) {
+        if matches!(
+            id,
+            HEADER | GROUP_BACK | PREV | NEXT | MORE_PREV | MORE_NEXT
+        ) {
             let travel = match id {
-                HEADER if VIEW.get() != View::Home => Some(Travel::Back),
-                PREV | NEXT => Some(Travel::Page(id)),
+                GROUP_BACK => Some(Travel::Back),
+                PREV | NEXT | MORE_PREV | MORE_NEXT => Some(Travel::Page(id)),
                 _ => None,
             };
             return Hit {
@@ -102,7 +105,7 @@ fn hit(point: POINT) -> Hit {
         return match row.action {
             Action::More => Hit {
                 id,
-                travel: (VIEW.get() == View::Home).then_some(Travel::More),
+                travel: (!nav::more_open()).then_some(Travel::More),
                 ..Hit::default()
             },
             Action::Open(Shortcut::Group(g)) => Hit {
@@ -111,9 +114,11 @@ fn hit(point: POINT) -> Hit {
                 ..Hit::default()
             },
             Action::Open(Shortcut::Item(path)) => {
-                if let View::Group(g) = VIEW.get() {
+                if let View::Group(g) = VIEW.get()
+                    && id >= GROUP_FIRST
+                {
                     let after = point.x >= (r.left + r.right) / 2;
-                    let index = PAGE.get() * GRID_PAGE + (id - FIRST) as usize;
+                    let index = PAGE.get() * GRID_PAGE + (id - GROUP_FIRST) as usize;
                     let before = if after {
                         nav::row(index + 1).and_then(|r| match r.action {
                             Action::Open(Shortcut::Item(p)) => Some(p),
@@ -134,7 +139,12 @@ fn hit(point: POINT) -> Hit {
             }
         };
     }
-    if let View::Group(g) = VIEW.get() {
+    let mut local = point;
+    if let View::Group(g) = VIEW.get()
+        && unsafe {
+            ScreenToClient(hwnd, &mut local) != 0 && PtInRect(&PANEL_RECTS.get().1, local) != 0
+        }
+    {
         return Hit {
             place: Placement::InGroup(g, None),
             ..Hit::default()
@@ -614,7 +624,7 @@ mod tests {
         PAGE.set(1);
         refresh();
         surface::present(hwnd).unwrap();
-        unsafe { GetWindowRect(GetDlgItem(hwnd, FIRST), &mut r) };
+        unsafe { GetWindowRect(GetDlgItem(hwnd, GROUP_FIRST), &mut r) };
         for (x, before) in [(r.left + 1, GRID_PAGE - 1), (r.right - 1, GRID_PAGE)] {
             let target = hit(POINT {
                 x,

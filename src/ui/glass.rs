@@ -88,50 +88,70 @@ pub(super) fn blend(
     if percent == 0 {
         return;
     }
-    let base = [tint & 255, (tint >> 8) & 255, (tint >> 16) & 255];
     for (i, pixel) in bitmap.pixels().iter_mut().enumerate() {
-        let a = *pixel >> 24;
-        if a == 0 {
-            continue;
-        }
-        let rgb = [(*pixel >> 16) & 255, (*pixel >> 8) & 255, *pixel & 255];
-        // Measure toward black or white from the tint. This also protects black
-        // app icons on graphite and white details on a pale surface.
-        let contrast = rgb
-            .iter()
-            .zip(base)
-            .map(|(c, b)| {
-                let value = if a == 255 { *c } else { c * 255 / a };
-                let range = if value < b { b } else { 255 - b };
-                value.abs_diff(b) * 255 / range.max(1)
-            })
-            .max()
-            .unwrap();
-        // Nearby fills transmit equally so hover remains distinct over any backdrop.
-        // Gradually remove the original matte at antialiased symbol edges.
-        // A short cutoff leaves an opaque dark fringe on a light backdrop.
-        let ink = contrast.saturating_sub(32).min(192);
-        let transmission = a * u32::from(percent) * (192 - ink) / 19200;
-        if transmission == 0 {
-            continue;
-        }
-        let background = backdrop.map(|b| b.color(i as i32 % w, i as i32 / w, w, h));
-        let alpha = if background.is_some() {
-            a
-        } else {
-            // A layered window passes clicks through zero-alpha pixels.
-            // Keep its interior interactive even at 100% transparency.
-            (a - transmission).max(1)
-        };
-        let channel = |index: usize, shift: u32| {
-            let light = (background.unwrap_or(0) >> shift) & 255;
-            (rgb[index] + light * transmission / 255)
-                .saturating_sub(base[index] * transmission / 255)
-                .min(alpha)
-        };
-        *pixel = alpha << 24 | channel(0, 16) << 16 | channel(1, 8) << 8 | channel(2, 0);
+        *pixel = blend_pixel(*pixel, tint, percent, || {
+            backdrop.map(|b| b.color(i as i32 % w, i as i32 / w, w, h))
+        });
     }
 }
+
+// Split the light coming through the glass between blurred and live background.
+// At the midpoint they contribute equally. Clearer glass retains a softer blur.
+pub(super) fn blur_alpha(transparency: u8) -> u8 {
+    191 - (127 * u16::from(transparency.min(100)) / 100) as u8
+}
+
+pub(super) fn blend_pixel(
+    pixel: u32,
+    tint: u32,
+    percent: u8,
+    backdrop: impl FnOnce() -> Option<u32>,
+) -> u32 {
+    let base = [tint & 255, (tint >> 8) & 255, (tint >> 16) & 255];
+    let a = pixel >> 24;
+    if a == 0 || percent == 0 {
+        return pixel;
+    }
+    let rgb = [(pixel >> 16) & 255, (pixel >> 8) & 255, pixel & 255];
+    // Measure toward black or white from the tint. This also protects black
+    // app icons on graphite and white details on a pale surface.
+    let contrast = rgb
+        .iter()
+        .zip(base)
+        .map(|(c, b)| {
+            let value = if a == 255 { *c } else { c * 255 / a };
+            let range = if value < b { b } else { 255 - b };
+            value.abs_diff(b) * 255 / range.max(1)
+        })
+        .max()
+        .unwrap();
+    // Nearby fills transmit equally so hover remains distinct over any backdrop.
+    // Gradually remove the original matte at antialiased symbol edges.
+    // A short cutoff leaves an opaque dark fringe on a light backdrop.
+    let ink = contrast.saturating_sub(32).min(192);
+    let transmission = a * u32::from(percent) * (192 - ink) / 19200;
+    if transmission == 0 {
+        return pixel;
+    }
+    let background = backdrop();
+    let scattered = if background.is_some() {
+        (transmission * u32::from(blur_alpha(percent)) + 127) / 255
+    } else {
+        0
+    };
+    // The sample supplies only the blurred part. The remaining alpha lets the
+    // live desktop through, even if the sample is flat or the background moves.
+    // Alpha 1 keeps the interior of a fully clear layered window clickable.
+    let alpha = (a - transmission + scattered).max(1);
+    let channel = |index: usize, shift: u32| {
+        let light = (background.unwrap_or(0) >> shift) & 255;
+        (rgb[index] + (light * scattered + 127) / 255)
+            .saturating_sub(base[index] * transmission / 255)
+            .min(alpha)
+    };
+    alpha << 24 | channel(0, 16) << 16 | channel(1, 8) << 8 | channel(2, 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +178,28 @@ mod tests {
         let pixels = bmp.pixels();
         assert!(pixels[0] < pixels[1] && pixels[1] < pixels[2]);
         assert_eq!(&pixels[3..], &original[3..]);
+
+        // A window can move behind the popup after its blur was sampled.
+        // Increasing transparency must still reveal more of the live colors.
+        let mut delta = 0;
+        for percent in [0, 25, 50, 75, 100] {
+            let pixel = blend_pixel(surface, POPUP_BG, percent, || Some(0x808080));
+            let mut coating = Bitmap::new(2, 1).unwrap();
+            coating.pixels().fill(pixel);
+            let mut scene = Bitmap::new(2, 1).unwrap();
+            scene.pixels().copy_from_slice(&[0xfff02030, 0xff2040e0]);
+            composite(scene.dc, area(0, 0, 2, 1), &coating);
+            let colors = scene.pixels();
+            let red = |i: usize| (colors[i] >> 16) & 255;
+            let difference = red(0) - red(1);
+            if percent == 0 {
+                assert_eq!(difference, 0);
+            } else {
+                assert!(difference > delta);
+            }
+            delta = difference;
+        }
+        assert!(delta >= 150);
     }
 
     #[test]

@@ -22,7 +22,10 @@ pub(super) fn install(owner: HWND) -> io::Result<()> {
             0,
         )?;
         SendMessageW(tip, TTM_SETDELAYTIME, TTDT_INITIAL as usize, 400);
-        for id in std::iter::once(HEADER).chain(FIRST..FIRST + SLOTS as i32) {
+        for id in [HEADER, GROUP_BACK]
+            .into_iter()
+            .chain(FIRST..FIRST + SLOTS as i32)
+        {
             let tool = TTTOOLINFOW {
                 cbSize: TOOL_SIZE,
                 uFlags: TTF_IDISHWND | TTF_SUBCLASS,
@@ -47,7 +50,10 @@ fn hint(anchor: HWND) -> String {
         return String::new();
     }
     if id == HEADER {
-        return if nav::toolbar() { t.collapse } else { t.back }.into();
+        return t.collapse.into();
+    }
+    if id == GROUP_BACK {
+        return t.back.into();
     }
     nav::button_row(id).map_or_else(String::new, |r| {
         if r.detail.is_empty() {

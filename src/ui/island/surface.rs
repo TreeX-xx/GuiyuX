@@ -6,15 +6,10 @@ pub(super) fn sync_backdrop(hwnd: HWND) {
     }
     let mut bounds = RECT::default();
     unsafe { GetWindowRect(hwnd, &mut bounds) };
-    let style = APPEARANCE_STYLE.get();
-    backdrop::sync(
-        hwnd,
-        bounds,
-        style.frosted && style.transparency > 0 && !high_contrast(),
-    );
+    backdrop::sync(hwnd, bounds, APPEARANCE_STYLE.get(), high_contrast());
 }
 
-// Render controls on the surface and text on a transparent, pixel-aligned plane.
+// Glass affects the material plane. Icons and text retain their own alpha above it.
 pub(super) fn present(hwnd: HWND) -> io::Result<()> {
     let rect = FRAME_RECT.get();
     let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
@@ -54,11 +49,7 @@ pub(super) fn present(hwnd: HWND) -> io::Result<()> {
         }),
         SIZE { cx: w, cy: h },
     )?;
-    backdrop::sync(
-        hwnd,
-        rect,
-        style.frosted && style.transparency > 0 && !high_contrast,
-    );
+    backdrop::sync(hwnd, rect, style, high_contrast);
     Ok(())
 }
 
@@ -135,8 +126,8 @@ fn frost(pixel: u32, x: i32, y: i32, w: i32, h: i32, radius: f32) -> u32 {
         return pixel;
     }
     let top = (h - 1 - y) as u32 * 255 / h.max(1) as u32;
-    // A cool diffuse top light and one-pixel reflection follow the capsule,
-    // including its semicircular ends while the window is animating.
+    // Keep the reflection at the rim. The interior transmits the selected
+    // percentage of the background without a second coat of opaque tint.
     let edge_x = x.min(w - 1 - x);
     let edge_y = y.min(h - 1 - y);
     let rim = if edge_x == 0 || edge_y == 0 {
@@ -148,16 +139,11 @@ fn frost(pixel: u32, x: i32, y: i32, w: i32, h: i32, radius: f32) -> u32 {
     } else {
         0.0
     };
-    let film = over(
-        pixel,
-        0xff18222b,
-        (15 + (255 - top) / 10) * transmission / 255,
-    );
-    let sheen = 3 + top * 34 / 255 + (rim * (60 + top / 3) as f32) as u32;
-    over(film, 0xffd5e2ed, sheen * transmission / 255)
+    let sheen = (rim * (60 + top / 3) as f32) as u32;
+    over(pixel, 0xffd5e2ed, sheen * transmission / 255)
 }
 
-fn finish(
+pub(super) fn finish(
     face: &mut Bitmap,
     ink: &mut Bitmap,
     w: i32,
@@ -165,35 +151,55 @@ fn finish(
     style: crate::config::Appearance,
     opacity: u32,
 ) {
-    let base = 0xff000000 | (BG & 255) << 16 | (BG & 0xff00) | BG >> 16;
-    for pixel in face.pixels() {
-        *pixel = over(base, *pixel | 0xff000000, opacity);
-    }
-    glass::blend(face, w, h, BG, style.transparency, None);
-    let labels = ink.pixels();
+    let base = ink_pixel(BG, 255);
+    let flat = glass::blend_pixel(base, BG, style.transparency, || None);
+    let foreground = ink.pixels();
     let pixels = face.pixels();
     let shadow = u32::from(style.transparency.saturating_sub(50)) * 180 / 50;
     let radius = frame_radius();
     let rim_radius = (radius as f32).min(w.min(h) as f32 * 0.5);
-    for (i, pixel) in pixels.iter_mut().enumerate() {
-        let (x, y) = ((i % w as usize) as i32, (i / w as usize) as i32);
-        if style.frosted && style.transparency > 0 {
-            *pixel = frost(*pixel, x, y, w, h, rim_radius);
+    let margin = (rim_radius.ceil() as i32).max(1);
+    for (y, row) in pixels.chunks_exact_mut(w as usize).enumerate() {
+        let y = y as i32;
+        let finish_material = |pixel, x| {
+            if style.frosted && style.transparency > 0 {
+                frost(pixel, x, y, w, h, rim_radius)
+            } else {
+                pixel
+            }
+        };
+        // Most of the panel is the same tint and sheen across a scanline.
+        let interior = finish_material(flat, w / 2);
+        for (x, pixel) in row.iter_mut().enumerate() {
+            let i = y as usize * w as usize + x;
+            let x = x as i32;
+            let color = *pixel | 0xff000000;
+            *pixel = if color == base {
+                if x >= margin && x < w - margin {
+                    interior
+                } else {
+                    finish_material(flat, x)
+                }
+            } else {
+                let material =
+                    glass::blend_pixel(over(base, color, opacity), BG, style.transparency, || None);
+                finish_material(material, x)
+            };
+            // At high transmission, a one-pixel dark edge retains legibility over
+            // light windows. The glyph coverage itself stays untouched.
+            if shadow > 0 && x > 0 && x + 1 < w && y > 0 && y + 1 < h {
+                let side = (foreground[i - 1].max(foreground[i + 1]) >> 24) * 3 / 4;
+                let above = (foreground[i + w as usize] >> 24) / 2;
+                let below = foreground[i - w as usize] >> 24;
+                let coverage = below.max(side).max(above);
+                *pixel = over(
+                    *pixel,
+                    0xff11151a,
+                    coverage * shadow * opacity / (255 * 255),
+                );
+            }
+            *pixel = over(*pixel, foreground[i], opacity);
         }
-        // At high transmission, a one-pixel dark edge retains legibility over
-        // light windows. The glyph coverage itself stays untouched.
-        if shadow > 0 && x > 0 && x + 1 < w && y > 0 && y + 1 < h {
-            let side = (labels[i - 1].max(labels[i + 1]) >> 24) * 3 / 4;
-            let above = (labels[i + w as usize] >> 24) / 2;
-            let below = labels[i - w as usize] >> 24;
-            let coverage = below.max(side).max(above);
-            *pixel = over(
-                *pixel,
-                0xff11151a,
-                coverage * shadow * opacity / (255 * 255),
-            );
-        }
-        *pixel = over(*pixel, labels[i], opacity);
     }
     clip_edges(pixels, w, h, radius);
 }

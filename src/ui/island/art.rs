@@ -4,7 +4,7 @@ use super::*;
 const SCALE: i32 = 6;
 const WHITE: u32 = 0xffffff;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::ui) enum Symbol {
     Category(crate::collection::Category),
     More,
@@ -90,7 +90,7 @@ fn tilt_about(dc: HDC, cx: f32, cy: f32, radians: f32) {
     unsafe { ModifyWorldTransform(dc, &rotation, MWT_LEFTMULTIPLY) };
 }
 
-fn mark(dc: HDC, icon: Icon<'_>, cx: f32, cy: f32, size: f32, color: u32, tilt: f32) {
+fn mark(dc: HDC, symbol: Symbol, cx: f32, cy: f32, size: f32, tilt: f32) {
     use crate::collection::Category::*;
     let point = |x: f32, y: f32| POINT {
         x: px(cx + (x - 12.0) * size / 24.0),
@@ -119,18 +119,10 @@ fn mark(dc: HDC, icon: Icon<'_>, cx: f32, cy: f32, size: f32, color: u32, tilt: 
             return;
         }
         tilt_about(dc, cx * SCALE as f32, cy * SCALE as f32, tilt);
-        let side = size.min(26.);
-        if side >= 8.
-            && let Some(path) = icon.file
-            && item_icon::draw(dc, path, px(cx - side / 2.), px(cy - side / 2.), px(side))
-        {
-            RestoreDC(dc, state);
-            return;
-        }
-        let stroke = pen(1.7 * size / 24.0, color);
+        let stroke = pen(1.7 * size / 24.0, WHITE);
         SelectObject(dc, stroke);
         SelectObject(dc, GetStockObject(NULL_BRUSH));
-        match icon.symbol {
+        match symbol {
             Symbol::Category(Office) => line(&[
                 (4, 4),
                 (20, 4),
@@ -215,46 +207,6 @@ fn mark(dc: HDC, icon: Icon<'_>, cx: f32, cy: f32, size: f32, color: u32, tilt: 
     }
 }
 
-fn button(
-    dc: HDC,
-    w: f32,
-    h: f32,
-    icon: Icon<'_>,
-    hover: f32,
-    focused: bool,
-    pressed: bool,
-    tilt: f32,
-) {
-    let active = if focused || pressed { 1.0 } else { hover };
-    if active > 0.0 && w > 4. && h > 2. {
-        let shade = mix(BG, if focused { FOCUS_BG } else { HOVER_BG }, active);
-        rounded(dc, [1.5, 1., w - 3., h - 2.], ROW_RADIUS as f32, shade);
-    }
-    let nav = matches!(
-        icon.symbol,
-        Symbol::Up | Symbol::Down | Symbol::Left | Symbol::Right
-    );
-    let size = (if nav { 17.0_f32 } else { 24.0_f32 })
-        .min(w - 4.)
-        .min(h - 4.);
-    if size > 1.0 {
-        mark(
-            dc,
-            icon,
-            w / 2.,
-            h / 2.
-                + if pressed && icon.file.is_none() {
-                    0.6
-                } else {
-                    0.
-                },
-            size,
-            mix(if nav { MUTED } else { SILVER }, WHITE, active),
-            tilt,
-        );
-    }
-}
-
 // Average actual coverage in the 32-bit image. A display-dependent HALFTONE
 // stretch can introduce a dither pattern across low-contrast hover surfaces.
 fn resolve(samples: &[u32], w: usize, h: usize) -> Vec<u32> {
@@ -283,50 +235,130 @@ fn resolve(samples: &[u32], w: usize, h: usize) -> Vec<u32> {
     pixels
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct Glyph {
+    symbol: Symbol,
+    w: i32,
+    h: i32,
+    size: f32,
+    offset_y: f32,
+    color: u32,
+}
+
+impl Glyph {
+    fn paint(self, dc: HDC, rect: RECT, tilt: f32) {
+        if self.size <= 1. || self.w <= 0 || self.h <= 0 {
+            return;
+        }
+        let render = || {
+            let sw = self.w * SCALE;
+            let sh = self.h * SCALE;
+            let mut mask = Bitmap::new(sw, sh).ok()?;
+            unsafe { PatBlt(mask.dc, 0, 0, sw, sh, BLACKNESS) };
+            mark(
+                mask.dc,
+                self.symbol,
+                self.w as f32 / 2.,
+                self.h as f32 / 2. + self.offset_y,
+                self.size,
+                tilt,
+            );
+            let mut layer = Bitmap::new(self.w, self.h).ok()?;
+            let samples = mask.pixels();
+            let count = (SCALE * SCALE) as u32;
+            for (y, row) in layer.pixels().chunks_exact_mut(self.w as usize).enumerate() {
+                for (x, pixel) in row.iter_mut().enumerate() {
+                    let start = (y * sw as usize + x) * SCALE as usize;
+                    let mut sum = 0;
+                    for sy in 0..SCALE as usize {
+                        let i = start + sy * sw as usize;
+                        sum += samples[i..i + SCALE as usize]
+                            .iter()
+                            .map(|p| p & 255)
+                            .sum::<u32>();
+                    }
+                    *pixel = ink_pixel(self.color, (sum + count / 2) / count);
+                }
+            }
+            Some(layer)
+        };
+        if tilt == 0. {
+            GLYPHS.with_borrow_mut(|cache| cache.paint(dc, rect, self, render));
+        } else if let Some(layer) = render() {
+            composite(dc, rect, &layer);
+        }
+    }
+}
+thread_local! { static GLYPHS: RefCell<RasterCache<Glyph,64>> = const { RefCell::new(RasterCache::new()) }; }
+
 pub(super) fn draw(
     target: HDC,
+    ink: HDC,
     rect: RECT,
-    icon: Icon<'_>,
+    symbol: Symbol,
     hover: f32,
     focused: bool,
     pressed: bool,
     tilt: f32,
 ) {
-    paint_control(target, rect, |dc, w, h| {
-        button(dc, w, h, icon, hover, focused, pressed, tilt)
-    });
+    let active = if focused || pressed { 1. } else { hover };
+    if active > 0. {
+        paint_control(target, rect, |dc, w, h| {
+            if w > 4. && h > 2. {
+                let shade = mix(BG, if focused { FOCUS_BG } else { HOVER_BG }, active);
+                rounded(dc, [1.5, 1., w - 3., h - 2.], ROW_RADIUS as f32, shade);
+            }
+        });
+    } else {
+        fill(target, &rect, BG);
+    }
+    let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+    let nav = matches!(
+        symbol,
+        Symbol::Up | Symbol::Down | Symbol::Left | Symbol::Right
+    );
+    Glyph {
+        symbol,
+        w,
+        h,
+        size: (if nav { 17.0_f32 } else { 24.0_f32 }).min((w.min(h) - 4) as f32),
+        offset_y: if pressed { 0.6 } else { 0. },
+        color: mix(if nav { MUTED } else { SILVER }, WHITE, active),
+    }
+    .paint(ink, rect, tilt);
 }
 
-pub(super) fn tile_background(
-    target: HDC,
-    rect: RECT,
-    hover: f32,
-    focused: bool,
-    pressed: bool,
-) -> u32 {
+pub(super) fn tile_background(target: HDC, rect: RECT, hover: f32, focused: bool, pressed: bool) {
     if hover <= 0.0 && !focused && !pressed {
         fill(target, &rect, BG);
-        return BG;
+        return;
     }
     let strength = if pressed || focused { 1.0 } else { hover };
     let shade = mix(BG, if focused { FOCUS_BG } else { HOVER_BG }, strength);
     paint_control(target, rect, |dc, w, h| {
         rounded(dc, [0.0, 1.0, w, h - 2.0], ROW_RADIUS as f32, shade)
     });
-    shade
 }
 
-pub(super) fn emblem(target: HDC, rect: RECT, icon: Icon<'_>, base: u32, ink: u32, tilt: f32) {
-    paint_on(target, rect, base, |dc, w, h| {
-        mark(dc, icon, w / 2., h / 2., w.min(h) * 0.74, ink, tilt)
-    });
+pub(super) fn emblem(ink: HDC, rect: RECT, icon: Icon<'_>, color: u32, tilt: f32) {
+    if let Some(path) = icon.file
+        && item_icon::draw(ink, path, rect, tilt)
+    {
+        return;
+    }
+    let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+    Glyph {
+        symbol: icon.symbol,
+        w,
+        h,
+        size: w.min(h) as f32 * 0.74,
+        offset_y: 0.,
+        color,
+    }
+    .paint(ink, rect, tilt);
 }
 
 fn paint_control(target: HDC, rect: RECT, paint: impl FnOnce(HDC, f32, f32)) {
-    paint_on(target, rect, BG, paint);
-}
-
-fn paint_on(target: HDC, rect: RECT, base: u32, paint: impl FnOnce(HDC, f32, f32)) {
     let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
     if w <= 0 || h <= 0 {
         return;
@@ -345,7 +377,7 @@ fn paint_on(target: HDC, rect: RECT, base: u32, paint: impl FnOnce(HDC, f32, f32
                 right: sw,
                 bottom: sh,
             },
-            base,
+            BG,
         );
         paint(dc, w as f32, h as f32);
         let pixels = resolve(bitmap.pixels(), w as usize, h as usize);
@@ -384,9 +416,19 @@ mod tests {
             for degrees in [-7.0_f32, 7.0] {
                 let tilt = degrees.to_radians();
                 if grid {
-                    emblem(frame.dc, rect, icon, BG, WHITE, tilt);
+                    frame.pixels().fill(0);
+                    emblem(frame.dc, rect, icon, WHITE, tilt);
                 } else {
-                    draw(frame.dc, rect, icon, 1., false, false, tilt);
+                    draw(
+                        frame.dc,
+                        frame.dc,
+                        rect,
+                        icon.symbol,
+                        1.,
+                        false,
+                        false,
+                        tilt,
+                    );
                 }
                 // A horizontal line tilts in opposite directions about the same midpoint.
                 let (mut mass, mut sum_x, mut sum_y, mut sum_xy) = (0., 0., 0., 0.);
@@ -418,11 +460,9 @@ mod tests {
         let render = |frame: &mut Bitmap, hover| {
             draw(
                 frame.dc,
+                frame.dc,
                 rect,
-                Icon {
-                    symbol: Symbol::Category(crate::collection::Category::Media),
-                    file: None,
-                },
+                Symbol::Category(crate::collection::Category::Media),
                 hover,
                 false,
                 false,

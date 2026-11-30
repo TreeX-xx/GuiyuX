@@ -31,6 +31,7 @@ struct Backdrop {
     _compositor: Compositor,
     _queue: Option<DispatcherQueueController>,
     window: HostWindow,
+    alpha: Option<u8>,
     rect: Option<RECT>,
     outline: Option<capsule::Outline>,
 }
@@ -94,6 +95,7 @@ impl Backdrop {
                 | WS_EX_TOOLWINDOW
                 | WS_EX_NOACTIVATE
                 | WS_EX_TRANSPARENT
+                | WS_EX_LAYERED
                 | WS_EX_NOREDIRECTIONBITMAP,
             null_mut(),
             0,
@@ -127,12 +129,22 @@ impl Backdrop {
             _compositor: compositor,
             _queue: queue,
             window,
+            alpha: None,
             rect: None,
             outline: None,
         })
     }
 
-    fn place(&mut self, island: HWND, rect: RECT) -> windows::core::Result<()> {
+    fn place(&mut self, island: HWND, rect: RECT, transparency: u8) -> windows::core::Result<()> {
+        let alpha = glass::blur_alpha(transparency);
+        if self.alpha != Some(alpha) {
+            // Fade the entire blur host, including any solid system fallback.
+            // The separate layered window above it retains full foreground alpha.
+            if unsafe { SetLayeredWindowAttributes(self.window.0, 0, alpha, LWA_ALPHA) } == 0 {
+                return Err(windows::core::Error::from_thread());
+            }
+            self.alpha = Some(alpha);
+        }
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         let outline = capsule::Outline::current(w, h);
         if self.outline != Some(outline) {
@@ -218,20 +230,27 @@ thread_local! {
     static HOST: RefCell<Option<windows::core::Result<Backdrop>>> = const { RefCell::new(None) };
 }
 
-pub(super) fn sync(island: HWND, rect: RECT, enabled: bool) {
+pub(super) fn sync(
+    island: HWND,
+    rect: RECT,
+    style: crate::config::Appearance,
+    high_contrast: bool,
+) {
     HOST.with(|slot| {
         // Showing or moving a window can synchronously dispatch position messages.
         let Ok(mut slot) = slot.try_borrow_mut() else {
             return;
         };
-        if enabled
+        if style.frosted
+            && style.transparency > 0
+            && !high_contrast
             && unsafe { IsWindowVisible(island) } != 0
             && rect.right > rect.left
             && rect.bottom > rect.top
         {
             let result = slot.get_or_insert_with(Backdrop::new);
             if let Ok(host) = result
-                && let Err(error) = host.place(island, rect)
+                && let Err(error) = host.place(island, rect, style.transparency)
             {
                 *result = Err(error);
             }
@@ -245,4 +264,110 @@ pub(super) fn reset() {
     HOST.with(|slot| {
         slot.take();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn visible_host_alpha() -> Option<u8> {
+        HOST.with_borrow(|slot| {
+            let host = slot.as_ref()?.as_ref().ok()?;
+            unsafe {
+                if IsWindowVisible(host.window.0) == 0 {
+                    return None;
+                }
+                let mut alpha = 0;
+                let mut flags = 0;
+                assert_ne!(
+                    GetLayeredWindowAttributes(host.window.0, null_mut(), &mut alpha, &mut flags),
+                    0
+                );
+                assert_eq!(flags & LWA_ALPHA, LWA_ALPHA);
+                Some(alpha)
+            }
+        })
+    }
+
+    #[test]
+    fn a_stationary_frosted_window_transmits_changes_behind_it() {
+        let _desktop = crate::test_desktop::TestDesktop::enter().unwrap();
+        let _apartment = crate::shell::Apartment::open().unwrap();
+        let island = HostWindow(
+            window(
+                "STATIC",
+                "",
+                WS_POPUP,
+                WS_EX_LAYERED | WS_EX_NOACTIVATE,
+                null_mut(),
+                0,
+            )
+            .unwrap(),
+        );
+        let (w, h) = (80, 36);
+        let rect = area(0, 0, w, h);
+        let bounds = area(100, 100, 100 + w, 100 + h);
+        let mut face = Bitmap::new(w, h).unwrap();
+        let mut ink = Bitmap::new(w, h).unwrap();
+        ink.pixels().fill(0);
+        ink.pixels()[(18 * w + 40) as usize] = 0xff2268ae;
+        let mut haze = Bitmap::new(w, h).unwrap();
+        let mut scene = Bitmap::new(w, h).unwrap();
+        let mut previous = 0;
+        for percent in [0, 25, 50, 75, 100] {
+            let style = crate::config::Appearance {
+                transparency: percent,
+                frosted: true,
+                ..Default::default()
+            };
+            fill(face.dc, &rect, BG);
+            surface::finish(&mut face, &mut ink, w, h, style, 255);
+            face.present(
+                island.0,
+                Some(POINT {
+                    x: bounds.left,
+                    y: bounds.top,
+                }),
+                SIZE { cx: w, cy: h },
+            )
+            .unwrap();
+            unsafe { ShowWindow(island.0, SW_SHOWNOACTIVATE) };
+            sync(island.0, bounds, style, false);
+            let alpha = visible_host_alpha();
+            if let Some(alpha) = alpha {
+                assert!(percent > 0);
+                assert_eq!(alpha, glass::blur_alpha(percent));
+            }
+            assert_eq!(
+                face.pixels()[(18 * w + 20) as usize] >> 24,
+                (255 - 255 * u32::from(percent) / 100).max(1)
+            );
+
+            // Composite the actual frame with the opacity read from its native
+            // blur window. Even a uniform system fallback must reveal both colors.
+            for row in scene.pixels().chunks_exact_mut(w as usize) {
+                let (left, right) = row.split_at_mut((w / 2) as usize);
+                left.fill(0xfff02030);
+                right.fill(0xff2040e0);
+            }
+            haze.pixels()
+                .fill(ink_pixel(0x808080, u32::from(alpha.unwrap_or(0))));
+            composite(scene.dc, rect, &haze);
+            composite(scene.dc, rect, &face);
+            let pixels = scene.pixels();
+            let red = |x: usize| (pixels[(18 * w) as usize + x] >> 16) & 255;
+            let difference = red(20) - red(60);
+            if percent == 0 {
+                assert_eq!(difference, 0);
+            } else {
+                assert!(difference > previous);
+            }
+            previous = difference;
+            assert_eq!(pixels[(18 * w + 40) as usize], 0xff2268ae);
+        }
+        assert!(previous >= 150);
+        sync(island.0, bounds, crate::config::Appearance::default(), true);
+        assert!(visible_host_alpha().is_none());
+        reset();
+    }
 }

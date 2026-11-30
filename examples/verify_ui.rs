@@ -186,16 +186,16 @@ fn main() -> io::Result<()> {
     })?;
     command(island, 200)?;
     wait("first grid page", || {
-        (title(button(211)) == "sample-11.txt").then_some(())
+        (title(button(230)) == "sample-11.txt" && title(button(200)) == "Documents").then_some(())
     })?;
     command(island, 301)?;
     wait("second grid page", || {
-        (title(button(200)) == "sample-12.txt" && unsafe { IsWindowVisible(button(201)) } == 0)
+        (title(button(219)) == "sample-12.txt" && unsafe { IsWindowVisible(button(220)) } == 0)
             .then_some(())
     })?;
     command(island, 300)?;
     wait("previous grid page", || {
-        (title(button(200)) == "sample-0.txt").then_some(())
+        (title(button(219)) == "sample-0.txt").then_some(())
     })?;
     for _ in 0..2 {
         command(island, 4001)?;

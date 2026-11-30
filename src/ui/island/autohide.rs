@@ -166,6 +166,18 @@ mod tests {
         crate::ui::register("GuiyuX.Island", Some(procedure)).unwrap();
         let mut settings = Settings::default();
         settings.dock.mode = DockMode::AlwaysVisible;
+        for id in 1..=16 {
+            settings.folders.push(collection::Folder {
+                id,
+                name: format!("Folder {id}"),
+            });
+            settings.items.push(collection::Item {
+                path: format!("item-{id}.txt").into(),
+                group: Group::Folder(id),
+                manual: true,
+                directory: false,
+            });
+        }
         APPEARANCE_STYLE.set(crate::config::Appearance {
             edge_margin: Some(0),
             ..Default::default()
@@ -228,27 +240,67 @@ mod tests {
             assert_frame(true);
             assert_eq!(GetFocus(), focus);
 
-            // Click a category in the top row of More. The shorter category
-            // window no longer covers the original button on a bottom dock.
+            // Both entry points stay under the pointer as the detail panel opens inward.
+            let bounds = |window| {
+                let mut rect = RECT::default();
+                assert_ne!(GetWindowRect(window, &mut rect), 0);
+                (rect.left, rect.top, rect.right, rect.bottom)
+            };
+            let pin = GetDlgItem(hwnd, FIRST);
+            let pinned_bounds = bounds(pin);
+            SendMessageW(pin, BM_CLICK, 0, 0);
+            settle();
+            assert_eq!(bounds(pin), pinned_bounds);
+            assert!(bounds(hwnd).1 < pinned_bounds.1);
+            assert!(matches!(VIEW.get(), View::Group(_)));
+            SendMessageW(pin, BM_CLICK, 0, 0);
+            settle();
+            assert!(VIEW.get() == View::Home);
             let more = FIRST + nav::bar_len() as i32 - 1;
             SendMessageW(GetDlgItem(hwnd, more), BM_CLICK, 0, 0);
             settle();
-            let category = GetDlgItem(hwnd, nav::content_first());
+            SendMessageW(GetDlgItem(hwnd, MORE_NEXT), BM_CLICK, 0, 0);
+            assert_eq!(nav::MORE_PAGE.get(), 1);
+            let category = GetDlgItem(hwnd, MORE_FIRST);
             let mut tile = RECT::default();
             assert_ne!(GetWindowRect(category, &mut tile), 0);
             let click = POINT {
                 x: (tile.left + tile.right) / 2,
                 y: (tile.top + tile.bottom) / 2,
             };
+            let more_bounds = bounds(category);
+            let parent_frame = bounds(hwnd);
             SendMessageW(category, BM_CLICK, 0, 0);
             settle();
             assert!(matches!(VIEW.get(), View::Group(_)));
-            assert_eq!(PtInRect(&FRAME_RECT.get(), click), 0);
+            assert_ne!(PtInRect(&FRAME_RECT.get(), click), 0);
+            assert_eq!(bounds(category), more_bounds);
+            assert_eq!(nav::MORE_PAGE.get(), 1);
+            assert_eq!(nav::len(), 1);
+            assert!(matches!(
+                nav::button_row(GROUP_FIRST).unwrap().action,
+                nav::Action::Open(Shortcut::Item(_))
+            ));
+            assert_eq!(bounds(pin), pinned_bounds);
+            assert!(bounds(hwnd).1 < parent_frame.1);
+            let neighbor = (MORE_FIRST + 1..GROUP_FIRST)
+                .find(|&id| {
+                    matches!(
+                        nav::button_row(id).map(|row| row.action),
+                        Some(nav::Action::Open(Shortcut::Group(Group::Folder(_))))
+                    )
+                })
+                .unwrap();
+            let previous = VIEW.get();
+            SendMessageW(GetDlgItem(hwnd, neighbor), BM_CLICK, 0, 0);
+            assert!(VIEW.get() != previous && nav::len() == 1);
+            assert!(TRANSITION.get().is_none());
             SendMessageW(category, WM_MOUSELEAVE, 0, 0);
             check_at(hwnd, Some(click));
             assert!(EXPANDED.get() && TRANSITION.get().is_none());
-            SendMessageW(button, BM_CLICK, 0, 0);
+            SendMessageW(GetDlgItem(hwnd, GROUP_BACK), BM_CLICK, 0, 0);
             assert!(VIEW.get() == View::More);
+            assert_eq!(nav::MORE_PAGE.get(), 1);
             settle();
             // Moving beyond both views still dismisses the island.
             check_at(

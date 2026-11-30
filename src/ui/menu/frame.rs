@@ -280,13 +280,7 @@ fn repaint(hwnd: HWND, frame: &Frame) {
                     w,
                     h,
                     frame.palette.face,
-                    // Glass keeps a denser tint for legibility. Plain transparency
-                    // uses the selected percentage directly.
-                    if style.frosted {
-                        style.transparency / 2
-                    } else {
-                        style.transparency
-                    },
+                    style.transparency,
                     frame.backdrop.borrow().as_ref(),
                 );
                 bmp.present(hwnd, None, SIZE { cx: w, cy: h })

@@ -119,6 +119,40 @@ impl Drop for Bitmap {
     }
 }
 
+// Layers contain premultiplied pixels and can be reused across glass styles.
+pub(super) struct RasterCache<K, const N: usize>(std::collections::VecDeque<(K, Bitmap)>);
+
+impl<K: PartialEq, const N: usize> RasterCache<K, N> {
+    pub(super) const fn new() -> Self {
+        Self(std::collections::VecDeque::new())
+    }
+
+    pub(super) fn paint(
+        &mut self,
+        dc: HDC,
+        rect: RECT,
+        key: K,
+        render: impl FnOnce() -> Option<Bitmap>,
+    ) {
+        let entry = self
+            .0
+            .iter()
+            .position(|(k, _)| k == &key)
+            .and_then(|i| self.0.remove(i))
+            .or_else(|| render().map(|layer| (key, layer)));
+        if let Some((key, layer)) = entry {
+            composite(dc, rect, &layer);
+            self.0.push_front((key, layer));
+            self.0.truncate(N);
+        }
+    }
+}
+
+pub(super) fn ink_pixel(color: u32, alpha: u32) -> u32 {
+    let channel = |shift: u32| (((color >> shift) & 255) * alpha + 127) / 255;
+    alpha << 24 | channel(0) << 16 | channel(8) << 8 | channel(16)
+}
+
 pub(super) fn round_edges(pixels: &mut [u32], w: i32, h: i32, radius: i32) {
     for pixel in pixels.iter_mut() {
         *pixel |= 0xff000000;
@@ -129,25 +163,37 @@ pub(super) fn round_edges(pixels: &mut [u32], w: i32, h: i32, radius: i32) {
 pub(super) fn clip_edges(pixels: &mut [u32], w: i32, h: i32, radius: i32) {
     // Sixteenths preserve a true semicircle even at odd intermediate heights.
     let radius = (radius * 16).min(w * 8).min(h * 8);
-    for (i, pixel) in pixels.iter_mut().enumerate() {
-        let x = i as i32 % w;
-        let y = i as i32 / w;
-        let dx = radius - 16 * x.min(w - 1 - x);
+    if radius <= 0 {
+        return;
+    }
+    for (y, row) in pixels.chunks_exact_mut(w as usize).enumerate() {
+        let y = y as i32;
         let dy = radius - 16 * y.min(h - 1 - y);
-        if dx <= 0 || dy <= 0 {
+        if dy <= 0 {
             continue;
         }
-        // Sample a pixel's area at the curve; mirror the same coverage at all four corners.
-        let mut hits = 0;
-        for sy in 0..8 {
-            for sx in 0..8 {
-                let a = (dx - 2 * sx - 1).max(0);
-                let b = (dy - 2 * sy - 1).max(0);
-                hits += u32::from(a * a + b * b <= radius * radius);
+        for x in 0..(radius + 15) / 16 {
+            let dx = radius - 16 * x;
+            // Sample a pixel's area at the curve; mirror the same coverage at all four corners.
+            let mut hits = 0;
+            for sy in 0..8 {
+                for sx in 0..8 {
+                    let a = (dx - 2 * sx - 1).max(0);
+                    let b = (dy - 2 * sy - 1).max(0);
+                    hits += u32::from(a * a + b * b <= radius * radius);
+                }
+            }
+            let cover = |pixel: u32| {
+                let channel = |shift: u32| (((pixel >> shift) & 255) * hits + 32) / 64;
+                channel(24) << 24 | channel(16) << 16 | channel(8) << 8 | channel(0)
+            };
+            let other = (w - 1 - x) as usize;
+            let x = x as usize;
+            row[x] = cover(row[x]);
+            if other != x {
+                row[other] = cover(row[other]);
             }
         }
-        let channel = |shift: u32| (((*pixel >> shift) & 255) * hits + 32) / 64;
-        *pixel = channel(24) << 24 | channel(16) << 16 | channel(8) << 8 | channel(0);
     }
 }
 
@@ -261,30 +307,48 @@ fn interface_face(value: &str, size: i32, scale: i32, quality: FONT_QUALITY) -> 
     )
 }
 
+type LabelKey = (String, i32, i32, i32, u32, u32);
+thread_local! {
+    static LABELS: std::cell::RefCell<RasterCache<LabelKey,96>> = const { std::cell::RefCell::new(RasterCache::new()) };
+}
+pub(super) fn clear_labels() {
+    LABELS.replace(RasterCache::new());
+}
+
 // Rasterize island captions at their final pixel size. The grayscale mask
 // carries the glyph's actual coverage, including its antialiased edges.
 pub(super) fn island_text(dc: HDC, rect: RECT, value: &str, size: i32, color: u32, align: u32) {
     let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
-    let Ok(mut mask) = Bitmap::new(w, h) else {
+    if w <= 0 || h <= 0 {
         return;
-    };
-    mask.pixels().fill(0);
-    draw_text(
-        mask.dc,
-        area(0, 0, w, h),
-        value,
-        interface_face(value, size, 1, CLEARTYPE_NATURAL_QUALITY as FONT_QUALITY),
-        0xffffff,
-        SINGLE_LINE | align,
-    );
-    for pixel in mask.pixels() {
-        // Reduce subpixel samples to one coverage value before compositing on glass.
-        let [b, g, r, _] = pixel.to_le_bytes();
-        let a = (u32::from(r) + 2 * u32::from(g) + u32::from(b) + 2) / 4;
-        let channel = |shift: u32| (((color >> shift) & 255) * a + 127) / 255;
-        *pixel = a << 24 | channel(0) << 16 | channel(8) << 8 | channel(16);
     }
-    composite(dc, rect, &mask);
+    let render = || {
+        let mut mask = Bitmap::new(w, h).ok()?;
+        mask.pixels().fill(0);
+        draw_text(
+            mask.dc,
+            area(0, 0, w, h),
+            value,
+            interface_face(value, size, 1, CLEARTYPE_NATURAL_QUALITY as FONT_QUALITY),
+            0xffffff,
+            SINGLE_LINE | align,
+        );
+        for pixel in mask.pixels() {
+            // Reduce subpixel samples to one coverage value before compositing on glass.
+            let [b, g, r, _] = pixel.to_le_bytes();
+            let a = (u32::from(r) + 2 * u32::from(g) + u32::from(b) + 2) / 4;
+            *pixel = ink_pixel(color, a);
+        }
+        Some(mask)
+    };
+    // Long messages and empty-state panels can cover a whole view. Only retain
+    // the small label masks that recur on every hover and page flip.
+    if w <= 240 && h <= 40 {
+        let key = (value.to_owned(), w, h, size, color, align);
+        LABELS.with_borrow_mut(|cache| cache.paint(dc, rect, key, render));
+    } else if let Some(mask) = render() {
+        composite(dc, rect, &mask);
+    }
 }
 
 pub(super) fn interface_text(dc: HDC, rect: RECT, value: &str, size: i32, color: u32, align: u32) {
@@ -320,7 +384,7 @@ pub(super) fn rounded_fill(dc: HDC, r: RECT, radius: i32, color: u32) {
     composite(dc, r, &image);
 }
 
-fn composite(dc: HDC, r: RECT, image: &Bitmap) {
+pub(super) fn composite(dc: HDC, r: RECT, image: &Bitmap) {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     unsafe {
         AlphaBlend(
