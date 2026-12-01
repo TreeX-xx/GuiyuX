@@ -126,20 +126,20 @@ fn frost(pixel: u32, x: i32, y: i32, w: i32, h: i32, radius: f32) -> u32 {
         return pixel;
     }
     let top = (h - 1 - y) as u32 * 255 / h.max(1) as u32;
-    // Keep the reflection at the rim. The interior transmits the selected
-    // percentage of the background without a second coat of opaque tint.
+    // A soft halo hugging the outline: full sheen at the rim, fading to nothing
+    // a few pixels inward, instead of a hard one-pixel white line. The interior
+    // transmits the selected percentage of the background without a second coat.
     let edge_x = x.min(w - 1 - x);
     let edge_y = y.min(h - 1 - y);
-    let rim = if edge_x == 0 || edge_y == 0 {
-        1.0
-    } else if (edge_x.min(edge_y) as f32) < radius && (edge_x.max(edge_y) as f32) < radius {
+    let depth = if (edge_x.min(edge_y) as f32) < radius && (edge_x.max(edge_y) as f32) < radius {
         let dx = radius - edge_x as f32 - 0.5;
         let dy = radius - edge_y as f32 - 0.5;
-        (dx.hypot(dy) - radius + 1.5).clamp(0., 1.)
+        radius - dx.hypot(dy)
     } else {
-        0.0
+        edge_x.min(edge_y) as f32 + 0.5
     };
-    let sheen = (rim * (60 + top / 3) as f32) as u32;
+    let halo = (1. - depth / capsule::STYLE.rim_width).clamp(0., 1.);
+    let sheen = (halo * halo * (60 + top / 3) as f32) as u32;
     over(pixel, 0xffd5e2ed, sheen * transmission / 255)
 }
 
@@ -158,7 +158,7 @@ pub(super) fn finish(
     let shadow = u32::from(style.transparency.saturating_sub(50)) * 180 / 50;
     let radius = frame_radius();
     let rim_radius = (radius as f32).min(w.min(h) as f32 * 0.5);
-    let margin = (rim_radius.ceil() as i32).max(1);
+    let margin = (rim_radius.max(capsule::STYLE.rim_width).ceil() as i32).max(1);
     for (y, row) in pixels.chunks_exact_mut(w as usize).enumerate() {
         let y = y as i32;
         let finish_material = |pixel, x| {

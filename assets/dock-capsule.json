@@ -8,5 +8,6 @@
   "gap": 10,
   "fill": [30, 31, 34],
   "ink": [238, 233, 223],
-  "borderAlpha": 170
+  "rimAlpha": 96,
+  "rimWidth": 2.5
 }

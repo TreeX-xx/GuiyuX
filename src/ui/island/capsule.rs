@@ -13,7 +13,8 @@ pub(super) struct Style {
     side_depth: i32,
     peek: i32,
     fill: [u8; 3],
-    border_alpha: u32,
+    rim_alpha: u32,
+    pub(super) rim_width: f32,
 }
 
 pub(super) static STYLE: LazyLock<Style> = LazyLock::new(|| {
@@ -110,7 +111,12 @@ pub(super) fn paint(
     let rim_alpha = if focused || high_contrast {
         255
     } else {
-        STYLE.border_alpha
+        STYLE.rim_alpha
+    };
+    let rim_width = if focused || high_contrast {
+        1.
+    } else {
+        STYLE.rim_width
     };
     let radius = outline.diameter as f32 / 2.;
     let cx = outline.x as f32 + outline.w as f32 / 2.;
@@ -127,8 +133,10 @@ pub(super) fn paint(
             *pixel = 0;
             continue;
         }
-        let border = 1. - coverage(distance + 1.);
-        let color = surface::over(base, rim, (border * rim_alpha as f32).round() as u32);
+        // A soft halo instead of a hard outline: the sheen peaks at the rim
+        // and fades inward over a few pixels, like light catching the edge.
+        let halo = (1. + distance / rim_width).clamp(0., 1.);
+        let color = surface::over(base, rim, (halo * halo * rim_alpha as f32).round() as u32);
         *pixel = surface::over(0, color, (outer * 255.).round() as u32);
     }
 }
@@ -138,7 +146,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tucked_edges_keep_the_arc_and_border_of_the_capsule() {
+    fn tucked_edges_keep_the_arc_and_halo_of_the_capsule() {
         for edge in [
             DockEdge::Bottom,
             DockEdge::Top,
