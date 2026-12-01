@@ -379,6 +379,7 @@ pub(super) fn tile_background(
     focused: bool,
     pressed: bool,
     selected: bool,
+    accent: u32,
     panel: Option<Panel>,
 ) {
     if hover <= 0.0 && !focused && !pressed && !selected {
@@ -390,7 +391,13 @@ pub(super) fn tile_background(
     } else {
         hover
     };
-    let shade = mix(BG, if focused || selected { FOCUS_BG } else { HOVER_BG }, strength);
+    // Selection tints the plate with the tile's own hue, like the web cards' fog.
+    let tint = if focused || selected {
+        mix(BG, accent, 0.25)
+    } else {
+        HOVER_BG
+    };
+    let shade = mix(BG, tint, strength);
     paint_control(target, rect, |dc, w, h| {
         plate(
             dc,
@@ -399,9 +406,9 @@ pub(super) fn tile_background(
             shade,
             panel,
         );
-        // The open category keeps a blue underline, like the active tool window stripe.
+        // The open category keeps an underline in its own hue.
         if selected && w > 8. {
-            plate(dc, [4.0, h - 4.0, w - 8.0, 2.0], 1.0, ACCENT, panel);
+            plate(dc, [4.0, h - 4.0, w - 8.0, 2.0], 1.0, accent, panel);
         }
     });
 }
@@ -602,13 +609,14 @@ mod tests {
     }
 
     #[test]
-    fn the_open_category_keeps_a_selection_plate_and_blue_underline() {
+    fn the_open_category_keeps_a_selection_plate_and_hue_underline() {
         const W: usize = 64;
         const H: usize = 50;
         let rect = area(0, 0, W as i32, H as i32);
         let mut frame = Bitmap::new(W as i32, H as i32).unwrap();
+        let accent = hue(crate::collection::Category::Developer);
         let mut render = |selected| {
-            tile_background(frame.dc, rect, 0., false, false, selected, None);
+            tile_background(frame.dc, rect, 0., false, false, selected, accent, None);
             frame.pixels().to_vec()
         };
         let at = |pixels: &[u32], x: usize, y: usize| {
@@ -618,10 +626,10 @@ mod tests {
         let idle = render(false);
         assert_eq!(at(&idle, W / 2, H / 2), BG);
         let open = render(true);
-        // Selection stays lit without hover and uses the blue focus plate.
-        assert_eq!(at(&open, W / 2, H / 2), FOCUS_BG);
+        // Selection stays lit without hover and tints the plate with the hue.
+        assert_eq!(at(&open, W / 2, H / 2), mix(BG, accent, 0.25));
         // The underline sits inside the plate near its bottom edge.
-        assert_eq!(at(&open, W / 2, H - 4), ACCENT);
-        assert_eq!(at(&open, W / 2, H - 8), FOCUS_BG);
+        assert_eq!(at(&open, W / 2, H - 4), accent);
+        assert_eq!(at(&open, W / 2, H - 8), mix(BG, accent, 0.25));
     }
 }

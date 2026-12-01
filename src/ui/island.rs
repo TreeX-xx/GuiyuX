@@ -593,7 +593,7 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
             return;
         }
         let shade = if pressed {
-            0x4e5157
+            0x474749
         } else if focused {
             ACCENT
         } else {
@@ -630,6 +630,11 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
     if let Some(row) = row.as_ref() {
         let selected = matches!((&row.action,VIEW.get()),
             (nav::Action::Open(Shortcut::Group(group)),View::Group(open)) if *group == open);
+        // Each category carries its own hue from the JetBrains product palette.
+        let accent = match row.symbol {
+            art::Symbol::Category(category) => hue(category),
+            _ => ACCENT,
+        };
         art::tile_background(
             dc,
             r,
@@ -637,6 +642,7 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
             focused,
             pressed,
             selected,
+            accent,
             panel,
         );
         let label_height = 18;
@@ -650,7 +656,10 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
                 symbol: row.symbol,
                 file,
             },
-            if selected { INK } else { SILVER },
+            match row.symbol {
+                art::Symbol::Category(_) => bright(accent, 0.25),
+                _ => SILVER,
+            },
             tilt,
         );
         island_text(

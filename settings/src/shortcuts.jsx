@@ -47,6 +47,7 @@ export default function Shortcuts({ state, run, failed }) {
     </div></div>
     <div className="entry-list" aria-label={t("快捷入口", "Shortcuts")}>
       {state.bar.map(row => <button className="entry" key={JSON.stringify(row.key)} aria-pressed={entry === row}
+        data-hue={row.key.group?.builtin || (row.key.group || row.directory ? "folders" : undefined)}
         title={row.key.item || row.title} onClick={() => setEditor(editorFor(row))}>
         <ShortcutIcon row={row}/>
         <span>{row.title}{row.key.item && <small>{row.key.item}</small>}</span>
