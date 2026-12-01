@@ -133,7 +133,7 @@ nav .icon { color: var(--silver); }
 .entry > span:nth-child(2) { flex: 1; }
 .entry small { display: block; }
 .entry:hover:enabled { background: var(--raised); }
-.entry[aria-pressed=true], .entry[aria-pressed=true]:hover:enabled { background: var(--accent-fog); color: #f4f4f4; box-shadow: inset 2px 0 0 var(--accent-hover); }
+.entry[aria-pressed=true], .entry[aria-pressed=true]:hover:enabled { background: var(--accent-fog); color: #f4f4f4; }
 .entry[aria-pressed=true] .icon { color: var(--hue, var(--accent-bright)); }
 .entry .icon { color: color-mix(in srgb, var(--hue, #8c8c8e) 70%, var(--silver)); }
 .entry:focus-visible { outline-offset: -2px; }
