@@ -9,7 +9,8 @@ const capsuleStyle = {
   "--cap-side-length": `${capsule.sideLength}px`, "--cap-side-depth": `${capsule.sideDepth}px`,
   "--cap-peek": `${capsule.peek}px`, "--cap-dot": `${capsule.dot}px`, "--cap-gap": `${capsule.gap}px`,
   "--cap-fill": capsule.fill.join(" "),
-  "--cap-ink": capsule.ink.join(" "), "--cap-border": capsule.borderAlpha / 255,
+  "--cap-ink": capsule.ink.join(" "),
+  "--cap-rim-alpha": capsule.rimAlpha / 255, "--cap-rim-width": capsule.rimWidth + "px",
 };
 
 function DockPreview({ state, style, expanded }) {
