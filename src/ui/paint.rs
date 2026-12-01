@@ -1,16 +1,17 @@
 use super::*;
 
-pub(super) const BG: u32 = 0x211f1f;
-pub(super) const POPUP_BG: u32 = 0x2b2929;
+// JetBrains New UI (Dark): cool graphite surfaces, blue selection and focus.
+pub(super) const BG: u32 = 0x2b2d30;
+pub(super) const POPUP_BG: u32 = 0x393b40;
 pub(super) const POPUP_TEXT_SIZE: i32 = 12;
 pub(super) const PANEL_RADIUS: i32 = 8;
 pub(super) const ROW_RADIUS: i32 = 4;
-pub(super) const EDGE: u32 = 0x464343;
-pub(super) const HOVER_BG: u32 = 0x403d3d;
-pub(super) const FOCUS_BG: u32 = 0x565353;
-pub(super) const INK: u32 = 0xf6f5f5;
-pub(super) const MUTED: u32 = 0xb9b6b6;
-pub(super) const SILVER: u32 = 0xe1dede;
+pub(super) const EDGE: u32 = 0x43454a;
+pub(super) const HOVER_BG: u32 = 0x393b40;
+pub(super) const FOCUS_BG: u32 = 0x2e436e;
+pub(super) const INK: u32 = 0xdfe1e5;
+pub(super) const MUTED: u32 = 0x9da0a8;
+pub(super) const SILVER: u32 = 0xced0d6;
 
 pub(super) fn bitmap_info(w: i32, h: i32) -> BITMAPINFO {
     BITMAPINFO {

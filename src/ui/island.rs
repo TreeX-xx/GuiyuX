@@ -593,11 +593,11 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
             return;
         }
         let shade = if pressed {
-            0x484139
+            0x4e5157
         } else if focused {
-            0x423d38
+            0x3574f0
         } else {
-            art::mix(BG, 0x34302d, hover)
+            art::mix(BG, HOVER_BG, hover)
         };
         fill(dc, &r, shade);
         if let Some(message) = FEEDBACK.get() {

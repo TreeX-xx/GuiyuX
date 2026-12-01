@@ -17,23 +17,23 @@ const fn rgb(value: u32) -> u32 {
 }
 
 pub(super) const LIGHT: Palette = Palette {
-    face: rgb(0xf4f4f7),
-    border: rgb(0xceced2),
-    hover: rgb(0xe4e4e8),
-    divider: rgb(0xdadade),
-    text: rgb(0x202024),
-    icon: rgb(0x53535b),
-    danger: rgb(0xa52c24),
+    face: rgb(0xffffff),
+    border: rgb(0xebecf0),
+    hover: rgb(0xd4e2ff),
+    divider: rgb(0xebecf0),
+    text: rgb(0x080808),
+    icon: rgb(0x6c707e),
+    danger: rgb(0xdb3b4b),
 };
 
 pub(super) const DARK: Palette = Palette {
-    face: rgb(0x37373d),
-    border: rgb(0x5a5a62),
-    hover: rgb(0x494950),
-    divider: rgb(0x515158),
-    text: rgb(0xf7f7fa),
-    icon: rgb(0xd2d2da),
-    danger: rgb(0xffadb5),
+    face: rgb(0x2b2d30),
+    border: rgb(0x43454a),
+    hover: rgb(0x2e436e),
+    divider: rgb(0x393b40),
+    text: rgb(0xdfe1e5),
+    icon: rgb(0xced0d6),
+    danger: rgb(0xff8d80),
 };
 
 pub(super) fn system() -> &'static Palette {
