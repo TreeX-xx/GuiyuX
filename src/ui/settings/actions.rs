@@ -3,6 +3,7 @@ use crate::{
     collection::{Group, Placement, Rule, RuleKind, Shortcut, desktop},
     config::{Appearance, DockEdge, DockMode, Settings},
     language::Language,
+    startup,
 };
 use std::path::PathBuf;
 
@@ -22,6 +23,9 @@ enum Action {
         commit: bool,
     },
     AutoSort {
+        enabled: bool,
+    },
+    AutoStart {
         enabled: bool,
     },
     Organize,
@@ -76,7 +80,7 @@ fn invalid(zh: &'static str, en: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, crate::language().pick(zh, en))
 }
 
-fn snapshot(s: &Settings) -> Value {
+fn snapshot(s: &Settings, auto_start: bool) -> Value {
     let lang = s.language;
     let mut entries = s.bar.clone();
     let groups: Vec<_> = s
@@ -100,7 +104,7 @@ fn snapshot(s: &Settings) -> Value {
     json!({
         "language":lang, "locale": if lang.is_chinese() {"zh-CN"} else {"en"},
         "systemLanguage": Language::System.native_name(), "appearance":s.appearance,
-        "dock":s.dock, "autoSort":s.auto_sort, "groups":groups, "bar":bar,
+        "dock":s.dock, "autoSort":s.auto_sort, "autoStart":auto_start, "groups":groups, "bar":bar,
         "barCapacity":collection::BAR_CAPACITY, "rules":s.rules
     })
 }
@@ -210,7 +214,7 @@ pub(super) fn execute(value: Value) -> io::Result<Value> {
     let mut result = json!({});
     match action {
         Action::Initial | Action::Snapshot => {
-            return Ok(json!({"state":snapshot(&collection::current()?)}));
+            return Ok(json!({"state":snapshot(&collection::current()?, startup::enabled())}));
         }
         Action::Appearance { style, commit } => {
             apply_style(style, commit)?;
@@ -240,6 +244,7 @@ pub(super) fn execute(value: Value) -> io::Result<Value> {
         Action::DockEdge { edge } => collection::update(|s| s.dock.edge = edge)?,
         Action::DockMode { mode } => collection::update(|s| s.dock.mode = mode)?,
         Action::AutoSort { enabled } => collection::update(|s| s.auto_sort = enabled)?,
+        Action::AutoStart { enabled } => startup::set(enabled)?,
         Action::Organize => {
             result["message"] = json!(summary(desktop::organize(|_| Ok(()))?.1));
         }
@@ -326,7 +331,7 @@ pub(super) fn execute(value: Value) -> io::Result<Value> {
         })??,
     }
     island::collection_changed()?;
-    result["state"] = snapshot(&collection::current()?);
+    result["state"] = snapshot(&collection::current()?, startup::enabled());
     Ok(result)
 }
 
@@ -341,7 +346,7 @@ mod tests {
         settings.language = Language::English;
         let folder = settings.add_folder("资料");
         settings.bar = vec![Shortcut::Group(folder)];
-        let state = snapshot(&settings);
+        let state = snapshot(&settings, false);
         assert_eq!(state["locale"], "en");
         assert_eq!(state["bar"][0]["key"], json!({"group": folder}));
         assert_eq!(state["bar"][0]["title"], "资料");
