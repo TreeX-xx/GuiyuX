@@ -595,7 +595,7 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
         let shade = if pressed {
             0x4e5157
         } else if focused {
-            0x3574f0
+            ACCENT
         } else {
             art::mix(BG, HOVER_BG, hover)
         };
@@ -633,9 +633,10 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
         art::tile_background(
             dc,
             r,
-            if selected { 1.0 } else { hover },
+            hover,
             focused,
             pressed,
+            selected,
             panel,
         );
         let label_height = 18;
@@ -649,7 +650,7 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
                 symbol: row.symbol,
                 file,
             },
-            SILVER,
+            if selected { INK } else { SILVER },
             tilt,
         );
         island_text(

@@ -176,7 +176,7 @@ pub(super) fn paint_line(dc: HDC) {
                 r.right - origin.x,
                 r.bottom - origin.y,
             ),
-            SILVER,
+            ACCENT,
         );
     }
 }

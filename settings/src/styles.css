@@ -36,7 +36,9 @@ aside { background: #2b2d30; border-right: 1px solid #1e1f22; overflow-y: auto; 
 nav { display: grid; gap: 2px; padding: 0 8px 20px; }
 nav button { display: flex; align-items: center; gap: 12px; border: 0; background: transparent; min-height: 36px; padding: 4px 12px; border-radius: 5px; text-align: left; color: #dfe1e5; position: relative; }
 nav button:hover:enabled { background: #393b40; }
-nav button[aria-current=page] { color: #dfe1e5; background: #2e436e; }
+nav button[aria-current=page], nav button[aria-current=page]:hover:enabled { color: #dfe1e5; background: #2e436e; }
+/* Active tool window stripe: the current page carries a blue edge marker. */
+nav button[aria-current=page]::before { content: ""; position: absolute; left: -8px; top: 6px; bottom: 6px; width: 3px; border-radius: 0 2px 2px 0; background: var(--accent); }
 .icon { font: 16px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets"; flex: none; }
 main { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: #1e1f22; }
 .page-content { overflow: auto; padding: 0 var(--page-inset) 24px; scrollbar-color: #4e5157 transparent; }
@@ -78,7 +80,8 @@ small { font-size: 12px; }
 .group > span:nth-child(2), .entry > span:nth-child(2) { overflow-wrap: anywhere; }
 .group small, .entry small:last-child { margin-left: auto; }
 .group .icon, nav .icon { color: #ced0d6; }
-nav button[aria-current=page] .icon { color: #dfe1e5; }
+nav button[aria-current=page] .icon { color: #6ea1ff; }
+.group:hover:enabled .icon { color: #dfe1e5; }
 .section-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 17px 0 8px; }
 .section-title h2 { margin: 0; }
 .actions { display: flex; gap: 6px; align-items: center; }
@@ -90,7 +93,8 @@ nav button[aria-current=page] .icon { color: #dfe1e5; }
 .entry > span:nth-child(2) { flex: 1; }
 .entry small { display: block; }
 .entry:hover:enabled { background: #393b40; }
-.entry[aria-pressed=true] { background: #2e436e; color: #dfe1e5; }
+.entry[aria-pressed=true], .entry[aria-pressed=true]:hover:enabled { background: #2e436e; color: #dfe1e5; box-shadow: inset 2px 0 0 var(--accent); }
+.entry[aria-pressed=true] .icon { color: #6ea1ff; }
 .entry:focus-visible { outline-offset: -2px; }
 .rule-list { max-height: 128px; }
 .rule-position { color: var(--muted); min-width: 1.4em; font-variant-numeric: tabular-nums; }
@@ -106,6 +110,7 @@ nav button[aria-current=page] .icon { color: #dfe1e5; }
 .option { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 6px 10px; border-radius: 5px; cursor: pointer; outline: none; }
 .option[data-highlighted] { background: #2e436e; color: #dfe1e5; }
 .option .icon { font-size: 12px; color: #ced0d6; }
+.option[data-state=checked] .icon { color: #6ea1ff; }
 .material-preview { height: var(--preview-height); display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); overflow: hidden; background: repeating-linear-gradient(125deg, #365a75 0 62px, #598c8a 62px 134px, #be926d 134px 192px, #705e78 192px 246px); }
 .sample-island { position: relative; z-index: 0; width: var(--cap-length); height: var(--cap-depth); display: flex; justify-content: center; align-items: center; gap: var(--cap-gap); border-radius: 999px; box-shadow: inset 0 0 var(--cap-rim-width) rgb(255 255 255 / var(--cap-rim-alpha)); }
 .sample-island::after, .sample-island.frosted::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
@@ -162,7 +167,9 @@ nav button[aria-current=page] .icon { color: #dfe1e5; }
 .slider-thumb { display: block; width: 16px; height: 16px; border: 3px solid var(--accent); border-radius: 50%; background: #dfe1e5; }
 .scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
 .language-row { justify-content: flex-start; }
+.language-row:hover { background: #393b40; }
 .language-row input { accent-color: var(--accent); width: 16px; height: 16px; }
+.language-row:has(input:checked), .language-row:has(input:checked):hover { background: #2e436e; box-shadow: inset 2px 0 0 var(--accent); }
 .language-row small { margin-left: auto; }
 .notice:not(:empty), .error { margin-top: 14px; }
 .error { color: #ff8d80; overflow-wrap: anywhere; }
@@ -178,4 +185,5 @@ dialog::backdrop { background: #0008; }
   .slider-track, .slider-range, .switch { border: 1px solid CanvasText; }
   .slider-range, .switch-row input:checked + .switch { background: Highlight; forced-color-adjust: none; }
   .slider-thumb, .entry[aria-pressed=true], nav button[aria-current=page], .option[data-highlighted] { outline: 1px solid Highlight; }
+  nav button[aria-current=page]::before { background: Highlight; forced-color-adjust: none; }
 }

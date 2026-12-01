@@ -12,6 +12,7 @@ pub(super) const FOCUS_BG: u32 = 0x2e436e;
 pub(super) const INK: u32 = 0xdfe1e5;
 pub(super) const MUTED: u32 = 0x9da0a8;
 pub(super) const SILVER: u32 = 0xced0d6;
+pub(super) const ACCENT: u32 = 0x3574f0;
 
 pub(super) fn bitmap_info(w: i32, h: i32) -> BITMAPINFO {
     BITMAPINFO {

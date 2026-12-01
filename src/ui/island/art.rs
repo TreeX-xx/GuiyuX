@@ -378,14 +378,19 @@ pub(super) fn tile_background(
     hover: f32,
     focused: bool,
     pressed: bool,
+    selected: bool,
     panel: Option<Panel>,
 ) {
-    if hover <= 0.0 && !focused && !pressed {
+    if hover <= 0.0 && !focused && !pressed && !selected {
         fill(target, &rect, BG);
         return;
     }
-    let strength = if pressed || focused { 1.0 } else { hover };
-    let shade = mix(BG, if focused { FOCUS_BG } else { HOVER_BG }, strength);
+    let strength = if pressed || focused || selected {
+        1.0
+    } else {
+        hover
+    };
+    let shade = mix(BG, if focused || selected { FOCUS_BG } else { HOVER_BG }, strength);
     paint_control(target, rect, |dc, w, h| {
         plate(
             dc,
@@ -393,7 +398,11 @@ pub(super) fn tile_background(
             ROW_RADIUS as f32,
             shade,
             panel,
-        )
+        );
+        // The open category keeps a blue underline, like the active tool window stripe.
+        if selected && w > 8. {
+            plate(dc, [4.0, h - 4.0, w - 8.0, 2.0], 1.0, ACCENT, panel);
+        }
     });
 }
 
@@ -590,5 +599,29 @@ mod tests {
         assert_eq!(at(&loose, 8, 1), HOVER_BG);
         assert_eq!(at(&fitted, 8, 1), BG);
         assert_eq!(at(&fitted, 20, 1), HOVER_BG);
+    }
+
+    #[test]
+    fn the_open_category_keeps_a_selection_plate_and_blue_underline() {
+        const W: usize = 64;
+        const H: usize = 50;
+        let rect = area(0, 0, W as i32, H as i32);
+        let mut frame = Bitmap::new(W as i32, H as i32).unwrap();
+        let mut render = |selected| {
+            tile_background(frame.dc, rect, 0., false, false, selected, None);
+            frame.pixels().to_vec()
+        };
+        let at = |pixels: &[u32], x: usize, y: usize| {
+            let color = pixels[y * W + x] & 0xffffff;
+            (color & 0xff) << 16 | (color & 0xff00) | (color >> 16)
+        };
+        let idle = render(false);
+        assert_eq!(at(&idle, W / 2, H / 2), BG);
+        let open = render(true);
+        // Selection stays lit without hover and uses the blue focus plate.
+        assert_eq!(at(&open, W / 2, H / 2), FOCUS_BG);
+        // The underline sits inside the plate near its bottom edge.
+        assert_eq!(at(&open, W / 2, H - 4), ACCENT);
+        assert_eq!(at(&open, W / 2, H - 8), FOCUS_BG);
     }
 }
