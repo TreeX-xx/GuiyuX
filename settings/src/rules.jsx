@@ -47,7 +47,7 @@ export default function Rules({ state, run }) {
       </div>
     </div>
     {state.rules.length ? <div className="entry-list rule-list">
-      {state.rules.map((rule, i) => <button key={i} className="entry" data-hue={rule.category} aria-pressed={i === index} onClick={() => select(i)}>
+      {state.rules.map((rule, i) => <button key={i} className="entry" aria-pressed={i === index} onClick={() => select(i)}>
         <span className="rule-position">{i + 1}</span><span>{rule.pattern}</span><small>{categoryTitle[rule.category]}</small>
       </button>)}
     </div> : <p className="empty">{t("目前使用内置分类规则。", "Built-in rules are currently in use.")}</p>}

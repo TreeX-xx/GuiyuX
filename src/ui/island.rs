@@ -593,7 +593,7 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
             return;
         }
         let shade = if pressed {
-            0x474749
+            EDGE
         } else if focused {
             ACCENT
         } else {
@@ -630,11 +630,8 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
     if let Some(row) = row.as_ref() {
         let selected = matches!((&row.action,VIEW.get()),
             (nav::Action::Open(Shortcut::Group(group)),View::Group(open)) if *group == open);
-        // Each category carries its own hue from the JetBrains product palette.
-        let accent = match row.symbol {
-            art::Symbol::Category(category) => hue(category),
-            _ => ACCENT,
-        };
+        // One periwinkle accent marks every selection, whatever the category.
+        let accent = ACCENT;
         art::tile_background(
             dc,
             r,

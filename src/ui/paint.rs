@@ -1,35 +1,18 @@
 use super::*;
 
-// JetBrains web dark (jetbrains.com): near-black surfaces with a violet accent.
-pub(super) const BG: u32 = 0x27282c;
-pub(super) const POPUP_BG: u32 = 0x303033;
+// Widget-center dark: near-black neutral surfaces with one periwinkle accent.
+pub(super) const BG: u32 = 0x1f1f21;
+pub(super) const POPUP_BG: u32 = 0x26262a;
 pub(super) const POPUP_TEXT_SIZE: i32 = 12;
 pub(super) const PANEL_RADIUS: i32 = 8;
 pub(super) const ROW_RADIUS: i32 = 4;
-pub(super) const EDGE: u32 = 0x474749;
-pub(super) const HOVER_BG: u32 = 0x303033;
-pub(super) const FOCUS_BG: u32 = 0x353159;
-pub(super) const INK: u32 = 0xf4f4f4;
+pub(super) const EDGE: u32 = 0x3a3a40;
+pub(super) const HOVER_BG: u32 = 0x2c2c31;
+pub(super) const FOCUS_BG: u32 = 0x3a3a52;
+pub(super) const INK: u32 = 0xfefefe;
 pub(super) const MUTED: u32 = 0x8c8c8e;
-pub(super) const SILVER: u32 = 0xd1d1d2;
-pub(super) const ACCENT: u32 = 0x6b57ff;
-// The ecosystem page's product palette: every category carries its own hue.
-pub(super) const HUES: [u32; 11] = [
-    0x4ca6ff, // Office
-    0xc711e1, // Assistant
-    0x3bea62, // Developer
-    0xfe2857, // Design
-    0x33c3ff, // Utilities
-    0x6b57ff, // Documents
-    0xfc801d, // Images
-    0xff318c, // Media
-    0xffaf0f, // Archives
-    0x21d789, // Folders
-    0x8c8c8e, // Other
-];
-pub(super) fn hue(category: crate::collection::Category) -> u32 {
-    HUES[category as usize % HUES.len()]
-}
+pub(super) const SILVER: u32 = 0xcacaca;
+pub(super) const ACCENT: u32 = 0x9091c9;
 // Blend a hue toward white so small glyphs keep contrast on the dark panel.
 pub(super) fn bright(color: u32, t: f32) -> u32 {
     let channel = |shift: u32| {

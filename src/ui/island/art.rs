@@ -391,7 +391,7 @@ pub(super) fn tile_background(
     } else {
         hover
     };
-    // Selection tints the plate with the tile's own hue, like the web cards' fog.
+    // Selection tints the plate with the shared accent, like the web cards' fog.
     let tint = if focused || selected {
         mix(BG, accent, 0.25)
     } else {
@@ -406,7 +406,7 @@ pub(super) fn tile_background(
             shade,
             panel,
         );
-        // The open category keeps an underline in its own hue.
+        // The open category keeps an underline in the shared accent.
         if selected && w > 8. {
             plate(dc, [4.0, h - 4.0, w - 8.0, 2.0], 1.0, accent, panel);
         }
@@ -609,12 +609,12 @@ mod tests {
     }
 
     #[test]
-    fn the_open_category_keeps_a_selection_plate_and_hue_underline() {
+    fn the_open_category_keeps_a_selection_plate_and_accent_underline() {
         const W: usize = 64;
         const H: usize = 50;
         let rect = area(0, 0, W as i32, H as i32);
         let mut frame = Bitmap::new(W as i32, H as i32).unwrap();
-        let accent = hue(crate::collection::Category::Developer);
+        let accent = ACCENT;
         let mut render = |selected| {
             tile_background(frame.dc, rect, 0., false, false, selected, accent, None);
             frame.pixels().to_vec()
@@ -626,7 +626,7 @@ mod tests {
         let idle = render(false);
         assert_eq!(at(&idle, W / 2, H / 2), BG);
         let open = render(true);
-        // Selection stays lit without hover and tints the plate with the hue.
+        // Selection stays lit without hover and tints the plate with the accent.
         assert_eq!(at(&open, W / 2, H / 2), mix(BG, accent, 0.25));
         // The underline sits inside the plate near its bottom edge.
         assert_eq!(at(&open, W / 2, H - 4), accent);

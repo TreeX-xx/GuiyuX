@@ -60,7 +60,7 @@ function Collection({ state, run }) {
     <div className="section-title"><h2>{t("分类与文件夹", "Categories and folders")}</h2>
       <button onClick={() => run({ type: "showGroup", group: { builtin: "other" } })}>{t("查看其他", "View Other")}</button></div>
     <div className="groups">{state.groups.map(({ key, name, count }) =>
-      <button key={JSON.stringify(key)} className="group" data-hue={key.builtin || "folders"} onClick={() => run({ type: "showGroup", group: key })}>
+      <button key={JSON.stringify(key)} className="group" onClick={() => run({ type: "showGroup", group: key })}>
         <Icon name={key.builtin || "folders"}/><span>{name}</span><small>{count}</small>
       </button>)}</div>
   </>;
@@ -172,7 +172,7 @@ function Settings() {
     <div className="layout">
       <aside><div className="brand" data-tauri-drag-region><img src={logo} alt="" draggable="false"/><strong>GuiyuX</strong></div>
         <nav aria-label={t("设置页面", "Settings pages")}>{Object.entries(pages).map(([id, { title }]) =>
-          <button key={id} data-hue={id} aria-current={page === id ? "page" : undefined} onClick={() => navigate(id)}>
+          <button key={id} aria-current={page === id ? "page" : undefined} onClick={() => navigate(id)}>
             <Icon name={id}/>{t(...title)}
           </button>)}</nav>
       </aside>

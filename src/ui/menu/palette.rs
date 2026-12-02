@@ -19,7 +19,7 @@ const fn rgb(value: u32) -> u32 {
 pub(super) const LIGHT: Palette = Palette {
     face: rgb(0xffffff),
     border: rgb(0xebecf0),
-    hover: rgb(0xe1ddff),
+    hover: rgb(0xe9e9f4),
     divider: rgb(0xebecf0),
     text: rgb(0x19191c),
     icon: rgb(0x5e5e60),
@@ -27,12 +27,12 @@ pub(super) const LIGHT: Palette = Palette {
 };
 
 pub(super) const DARK: Palette = Palette {
-    face: rgb(0x27282c),
-    border: rgb(0x474749),
-    hover: rgb(0x353159),
-    divider: rgb(0x303033),
-    text: rgb(0xf4f4f4),
-    icon: rgb(0xd1d1d2),
+    face: rgb(0x1f1f21),
+    border: rgb(0x3a3a40),
+    hover: rgb(0x3a3a52),
+    divider: rgb(0x2c2c31),
+    text: rgb(0xfefefe),
+    icon: rgb(0xcacaca),
     danger: rgb(0xff6553),
 };
 
