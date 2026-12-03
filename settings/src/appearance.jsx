@@ -45,6 +45,30 @@ const PRESETS = [
   },
 ];
 
+const COLLAPSED_STYLES = [
+  {
+    id: "arc",
+    zh: "边缘圆弧",
+    en: "Edge Arc",
+    descZh: "经典胶囊微露屏幕边缘",
+    descEn: "Classic tucked capsule arc",
+  },
+  {
+    id: "notch",
+    zh: "磨砂拉手",
+    en: "Frosted Notch",
+    descZh: "贴边磨砂小舌与拉手横条",
+    descEn: "Flush frosted tab with pull handle",
+  },
+  {
+    id: "ghost",
+    zh: "隐身热区",
+    en: "Ghost Zone",
+    descZh: "零视觉占位，触边即唤出",
+    descEn: "Invisible edge trigger until hovered",
+  },
+];
+
 const WALLPAPERS = [
   { id: "space", zh: "深空", en: "Space" },
   { id: "daylight", zh: "浅昼", en: "Daylight" },
@@ -54,6 +78,7 @@ const WALLPAPERS = [
 function DockPreview({ state, style, expanded, wallpaper, onToggleExpanded, onWallpaper }) {
   const t = useText();
   const { edge, mode } = state.dock;
+  const collapsed = style.collapsed || "arc";
   const pins = state.bar.filter(row => row.pinned).slice(0, state.barCapacity);
   const collapse = {
     top: "collapseTop",
@@ -84,7 +109,7 @@ function DockPreview({ state, style, expanded, wallpaper, onToggleExpanded, onWa
         </div>
         <div className="segmented compact" role="group" aria-label={t("预览状态", "Preview state")}>
           <button type="button" aria-pressed={!expanded} onClick={() => onToggleExpanded(false)}>
-            {t("收起胶囊", "Capsule")}
+            {t("收起形态", "Collapsed")}
           </button>
           <button type="button" aria-pressed={expanded} onClick={() => onToggleExpanded(true)}>
             {t("展开主栏", "Expanded")}
@@ -97,6 +122,7 @@ function DockPreview({ state, style, expanded, wallpaper, onToggleExpanded, onWa
         aria-hidden="true"
         data-edge={edge}
         data-mode={mode}
+        data-collapsed={collapsed}
         data-open={expanded}
         style={{
           ...capsuleStyle,
@@ -110,6 +136,15 @@ function DockPreview({ state, style, expanded, wallpaper, onToggleExpanded, onWa
       >
         <div className={"sample-island" + (style.frosted ? " frosted" : "")}>
           <i /><i /><i />
+          <span className="sample-handle" />
+          <span className="sample-ghost-zone">
+            <span className="sample-ghost-band" />
+            <span className="sample-ghost-tag">
+              {mode === "autoHide"
+                ? t("隐身热区 · 触边唤出", "Ghost zone · hover edge")
+                : t("隐身热区 · 悬停显露", "Ghost zone · hover to reveal")}
+            </span>
+          </span>
           <div className="sample-shortcuts">
             {pins.map(row => (
               <span className="sample-shortcut" key={JSON.stringify(row.key)} data-hue={shortcutHue(row)}>
@@ -270,9 +305,25 @@ export default function Appearance({ state, run, saved, failed }) {
             <div>
               <span className="row-label">{t("显示方式", "Display mode")}</span>
               <small className="row-hint">
-                {state.dock.mode === "autoHide"
-                  ? t("鼠标移至边缘圆弧即可展开，移开自动收起。", "Hover the edge arc to open, move away to tuck back.")
-                  : t("桌面始终保留胶囊，点击后展开快捷栏。", "Keep a slim capsule visible and click to open.")}
+                {(() => {
+                  const collapsed = style.collapsed || "arc";
+                  if (state.dock.mode === "autoHide") {
+                    if (collapsed === "notch") {
+                      return t("鼠标移至边缘拉手即可展开，移开自动收起。", "Hover the edge handle to open, move away to tuck back.");
+                    }
+                    if (collapsed === "ghost") {
+                      return t("鼠标触碰边缘隐身热区即可展开，平时完全零占位。", "Touch the invisible edge hot zone to open with zero clutter.");
+                    }
+                    return t("鼠标移至边缘圆弧即可展开，移开自动收起。", "Hover the edge arc to open, move away to tuck back.");
+                  }
+                  if (collapsed === "notch") {
+                    return t("屏幕边缘常驻磨砂拉手，点击后展开快捷栏。", "Keep a frosted pull-tab docked at the edge and click to open.");
+                  }
+                  if (collapsed === "ghost") {
+                    return t("平时完全隐身，悬停边缘显露微光提示，点击展开。", "Stay invisible until hovered at the edge, then click to open.");
+                  }
+                  return t("桌面始终保留胶囊，点击后展开快捷栏。", "Keep a slim capsule visible and click to open.");
+                })()}
               </small>
             </div>
             <div className="segmented" role="group" aria-label={t("显示方式", "Display mode")}>
@@ -290,6 +341,41 @@ export default function Appearance({ state, run, saved, failed }) {
               >
                 {t("常驻显示", "Always visible")}
               </button>
+            </div>
+          </div>
+
+          <div className="collapsed-setting">
+            <div className="collapsed-setting-head">
+              <span className="row-label">{t("收起样式", "Collapsed style")}</span>
+              <small className="row-hint">
+                {t("决定灵动岛贴边待机时的外观与触达方式。", "Choose how the island rests at the screen edge while collapsed.")}
+              </small>
+            </div>
+            <div className="collapsed-grid" role="group" aria-label={t("收起样式", "Collapsed style")}>
+              {COLLAPSED_STYLES.map(item => {
+                const active = (style.collapsed || "arc") === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="preset-card collapsed-card"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setShowExpanded(false);
+                      void commit({ ...latest.current, collapsed: item.id });
+                    }}
+                  >
+                    <div className="collapsed-thumb" data-kind={item.id} aria-hidden="true">
+                      <span className="collapsed-glyph" />
+                    </div>
+                    <div className="preset-head">
+                      <strong>{t(item.zh, item.en)}</strong>
+                      {active && <i className="live-dot" aria-hidden="true" />}
+                    </div>
+                    <small>{t(item.descZh, item.descEn)}</small>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -312,7 +398,7 @@ export default function Appearance({ state, run, saved, failed }) {
                 aria-pressed={active}
                 onClick={() => {
                   setShowExpanded(true);
-                  void commit(p.style);
+                  void commit({ ...latest.current, ...p.style });
                 }}
               >
                 <div className="preset-head">

@@ -241,12 +241,14 @@ pub(super) fn sync(
         let Ok(mut slot) = slot.try_borrow_mut() else {
             return;
         };
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         if style.frosted
             && style.transparency > 0
             && !high_contrast
+            && !capsule::hide_backdrop(style.collapsed, w, h)
             && unsafe { IsWindowVisible(island) } != 0
-            && rect.right > rect.left
-            && rect.bottom > rect.top
+            && w > 0
+            && h > 0
         {
             let result = slot.get_or_insert_with(Backdrop::new);
             if let Ok(host) = result

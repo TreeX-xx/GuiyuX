@@ -44,6 +44,15 @@ impl Dock {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CollapsedStyle {
+    #[default]
+    Arc,
+    Notch,
+    Ghost,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default = "Appearance::legacy", rename_all = "camelCase")]
 pub struct Appearance {
@@ -53,6 +62,7 @@ pub struct Appearance {
     pub bar_padding: u8,
     pub item_gap: u8,
     pub corner_radius: u8,
+    pub collapsed: CollapsedStyle,
 }
 
 impl Default for Appearance {
@@ -64,6 +74,7 @@ impl Default for Appearance {
             bar_padding: 6,
             item_gap: 4,
             corner_radius: 18,
+            collapsed: CollapsedStyle::Arc,
         }
     }
 }
@@ -77,6 +88,7 @@ impl Appearance {
             bar_padding: 8,
             item_gap: 0,
             corner_radius: 12,
+            collapsed: CollapsedStyle::Arc,
         }
     }
 
@@ -207,6 +219,7 @@ mod tests {
                 bar_padding: 6,
                 item_gap: 4,
                 corner_radius: 18,
+                collapsed: CollapsedStyle::Arc,
             }
         );
         save(&path, &fresh).unwrap();
@@ -257,8 +270,15 @@ mod tests {
         settings.appearance.bar_padding = 17;
         settings.appearance.item_gap = 5;
         settings.appearance.corner_radius = 0;
-        save(&path, &settings).unwrap();
-        assert_eq!(load(&path).unwrap().appearance, settings.appearance);
+        for collapsed in [
+            CollapsedStyle::Arc,
+            CollapsedStyle::Notch,
+            CollapsedStyle::Ghost,
+        ] {
+            settings.appearance.collapsed = collapsed;
+            save(&path, &settings).unwrap();
+            assert_eq!(load(&path).unwrap().appearance, settings.appearance);
+        }
         for percent in [0, 1, 37, 83, 99, 100, 255] {
             settings.appearance.transparency = percent;
             save(&path, &settings).unwrap();

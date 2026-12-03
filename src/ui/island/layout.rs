@@ -27,20 +27,49 @@ impl Dock {
         if feedback {
             return (196, 36);
         }
-        if self.mode == DockMode::AutoHide {
-            return capsule::STYLE.tucked_size(self.edge);
+        match APPEARANCE_STYLE.get().collapsed {
+            CollapsedStyle::Arc => {
+                if self.mode == DockMode::AutoHide {
+                    capsule::STYLE.tucked_size(self.edge)
+                } else {
+                    self.edge.orient(
+                        100 + (hover * 15.).round() as i32,
+                        18 + (hover * 2.).round() as i32,
+                    )
+                }
+            }
+            CollapsedStyle::Notch => {
+                if self.mode == DockMode::AutoHide {
+                    capsule::notch_tucked_size(self.edge)
+                } else {
+                    let base_len = if self.edge.vertical() { 92 } else { 104 };
+                    self.edge.orient(
+                        base_len + (hover * 12.).round() as i32,
+                        18 + (hover * 2.).round() as i32,
+                    )
+                }
+            }
+            CollapsedStyle::Ghost => {
+                if self.mode == DockMode::AutoHide {
+                    capsule::ghost_tucked_size(self.edge)
+                } else {
+                    let base_len = if self.edge.vertical() { 120 } else { 140 };
+                    self.edge.orient(base_len, 8)
+                }
+            }
         }
-        self.edge.orient(
-            100 + (hover * 15.).round() as i32,
-            18 + (hover * 2.).round() as i32,
-        )
     }
 
     pub(super) fn idle_margin(self) -> i32 {
-        if self.mode == DockMode::AutoHide {
-            0
-        } else {
-            8
+        match APPEARANCE_STYLE.get().collapsed {
+            CollapsedStyle::Arc => {
+                if self.mode == DockMode::AutoHide {
+                    0
+                } else {
+                    8
+                }
+            }
+            CollapsedStyle::Notch | CollapsedStyle::Ghost => 0,
         }
     }
 
@@ -223,5 +252,41 @@ mod tests {
                 assert!(drawer.bottom - drawer.top >= tiles::height(GRID_PAGE, true, true));
             }
         }
+    }
+
+    #[test]
+    fn notch_and_ghost_collapsed_styles_stay_flush_to_every_dock_edge() {
+        let saved = APPEARANCE_STYLE.get();
+        let work = area(60, 30, 1260, 830);
+        for (collapsed, auto_h, auto_v, vis_h, vis_v) in [
+            (CollapsedStyle::Notch, (88, 14), (14, 76), (104, 18), (18, 92)),
+            (CollapsedStyle::Ghost, (160, 5), (5, 140), (140, 8), (8, 120)),
+        ] {
+            APPEARANCE_STYLE.set(crate::config::Appearance {
+                collapsed,
+                ..saved
+            });
+            for edge in [
+                DockEdge::Top,
+                DockEdge::Bottom,
+                DockEdge::Left,
+                DockEdge::Right,
+            ] {
+                for mode in [DockMode::AutoHide, DockMode::AlwaysVisible] {
+                    let dock = Dock { edge, mode };
+                    let expected = match (mode, edge.vertical()) {
+                        (DockMode::AutoHide, false) => auto_h,
+                        (DockMode::AutoHide, true) => auto_v,
+                        (DockMode::AlwaysVisible, false) => vis_h,
+                        (DockMode::AlwaysVisible, true) => vis_v,
+                    };
+                    assert_eq!(dock.idle_size(0., false), expected);
+                    assert_eq!(dock.idle_margin(), 0);
+                    let frame = dock.frame(work, expected.0, expected.1, dock.idle_margin());
+                    assert_eq!(edge.margin(work, frame), 0);
+                }
+            }
+        }
+        APPEARANCE_STYLE.set(saved);
     }
 }

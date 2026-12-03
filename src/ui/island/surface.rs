@@ -19,21 +19,50 @@ pub(super) fn present(hwnd: HWND) -> io::Result<()> {
     let mut face = Bitmap::new(w, h)?;
     let style = APPEARANCE_STYLE.get();
     let high_contrast = high_contrast();
-    if capsule::tucked_frame(w, h) {
+    if let Some(collapsed) = capsule::collapsed_surface(w, h) {
+        let header = unsafe { GetDlgItem(hwnd, HEADER) };
         let focused = KEYBOARD.get()
             && unsafe {
-                windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus()
-                    == GetDlgItem(hwnd, HEADER)
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus() == header
             };
-        capsule::paint(
-            &mut face,
-            w,
-            capsule::Outline::current(w, h),
-            nav::dock().edge.vertical(),
-            style.transparency,
-            high_contrast,
-            focused,
-        );
+        let edge = nav::dock().edge;
+        let hover = if nav::dock().mode == DockMode::AlwaysVisible {
+            motion::strength(HEADER)
+        } else {
+            0.
+        };
+        match collapsed {
+            CollapsedStyle::Arc => capsule::paint(
+                &mut face,
+                w,
+                capsule::Outline::current(w, h),
+                edge.vertical(),
+                style.transparency,
+                high_contrast,
+                focused,
+            ),
+            CollapsedStyle::Notch => {
+                let pressed = unsafe {
+                    SendMessageW(header, BM_GETSTATE, 0, 0) & BST_PUSHED as isize != 0
+                };
+                capsule::paint_notch(
+                    &mut face,
+                    w,
+                    h,
+                    edge,
+                    capsule::Outline::current(w, h),
+                    style.transparency,
+                    style.frosted,
+                    high_contrast,
+                    focused,
+                    hover,
+                    pressed,
+                );
+            }
+            CollapsedStyle::Ghost => {
+                capsule::paint_ghost(&mut face, w, h, edge, high_contrast, focused, hover);
+            }
+        }
     } else {
         let mut style = style;
         if high_contrast {

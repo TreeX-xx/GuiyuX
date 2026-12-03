@@ -25,7 +25,7 @@ pub(super) mod item_icon;
 mod layout;
 mod nav;
 use crate::collection::{self, Group, Placement, Shortcut};
-use crate::config::{Dock, DockEdge, DockMode, Settings};
+use crate::config::{CollapsedStyle, Dock, DockEdge, DockMode, Settings};
 use collection::BAR_CAPACITY;
 use nav::{VIEW, View};
 pub(super) mod motion;
