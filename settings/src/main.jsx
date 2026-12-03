@@ -11,29 +11,44 @@ import Shortcuts from "./shortcuts";
 import Rules from "./rules";
 import "./styles.css";
 
-// 5-page information architecture (see .agents/notes/ui-redesign.md).
+// 5-page information architecture grouped in an obsidian-editorial sidebar.
 const pages = {
   collection: {
     title: ["概览与收纳", "Overview & Collection"],
-    description: ["查看已收纳内容、执行一键整理并按分类浏览条目。", "Review collected items, organize your desktop, and browse by category."],
-  },
-  bar: {
-    title: ["快捷栏与分组", "Shortcut Bar & Folders"],
-    description: ["拖拽调整主栏入口顺序，管理自定义收纳文件夹与本地直达路径。", "Drag to reorder main bar entries, and manage custom folders and local paths."],
+    description: ["查看收藏分布、一键整理桌面并按分类检索条目", "Track collection distribution, organize your desktop, and browse items"],
   },
   rules: {
     title: ["整理规则", "Sorting Rules"],
-    description: ["自定义规则按从上到下优先匹配，手动指定的分类始终优先。", "Custom rules match top to bottom. Manually assigned categories always win."],
+    description: ["按从上到下优先匹配规则，手动指定的分类始终优先", "Rules match top to bottom; manually assigned categories always win"],
+  },
+  bar: {
+    title: ["快捷栏与分组", "Shortcut Bar & Folders"],
+    description: ["拖拽排列主栏入口顺序，管理自建文件夹与本地直达路径", "Drag to reorder main bar shortcuts and manage custom folders or local paths"],
   },
   appearance: {
     title: ["外观与停靠", "Appearance & Dock"],
-    description: ["配置停靠边缘、玻璃材质与展开面板的视觉参数。", "Configure dock edge, glass surface presets, and expanded layout spacing."],
+    description: ["调整屏幕停靠边缘、玻璃材质与展开面板视觉参数", "Configure screen dock edge, glass presets, and expanded panel spacing"],
   },
   general: {
     title: ["通用", "General"],
-    description: ["设置界面语言与 Windows 开机后台自启动。", "Choose display language and background startup behavior."],
+    description: ["设置界面显示语言与 Windows 开机后台自启动", "Choose display language and background startup behavior"],
   },
 };
+
+const navGroups = [
+  {
+    label: ["收纳与整理", "Collection & Sorting"],
+    items: ["collection", "rules"],
+  },
+  {
+    label: ["工作台与视觉", "Island & Appearance"],
+    items: ["bar", "appearance"],
+  },
+  {
+    label: ["应用设置", "Application"],
+    items: ["general"],
+  },
+];
 
 function WindowControls({ windowHandle, failed }) {
   const t = useText();
@@ -65,24 +80,39 @@ function WindowControls({ windowHandle, failed }) {
 
 function Collection({ state, run }) {
   const t = useText();
-  const [selectedKey, setSelectedKey] = useState(null);
+  const [selectedKey, setSelectedKey] = useState("all");
+  const [showEmpty, setShowEmpty] = useState(false);
   const [filter, setFilter] = useState("");
+
   const items = state.items ?? [];
   const totalItems = items.length;
-  const activeGroups = state.groups.filter(g => g.count > 0).length;
+  const nonEmptyGroups = useMemo(
+    () => state.groups.filter(g => g.count > 0).sort((a, b) => b.count - a.count),
+    [state.groups]
+  );
+  const emptyCount = state.groups.length - nonEmptyGroups.length;
+  const activeGroups = nonEmptyGroups.length;
+  const customFolders = state.groups.filter(g => g.key.folder != null).length;
+  const pinnedOnBar = Math.min(state.bar.filter(r => r.pinned).length, state.barCapacity);
 
   const selectedGroup = useMemo(
-    () => state.groups.find(g => JSON.stringify(g.key) === selectedKey) ?? null,
+    () => (selectedKey === "all" ? null : state.groups.find(g => JSON.stringify(g.key) === selectedKey) ?? null),
     [state.groups, selectedKey]
   );
 
+  const pillGroups = useMemo(
+    () => (showEmpty ? state.groups : nonEmptyGroups),
+    [showEmpty, state.groups, nonEmptyGroups]
+  );
+
   const visibleItems = useMemo(() => {
-    if (!selectedGroup) return [];
-    const keyStr = JSON.stringify(selectedGroup.key);
     const q = filter.trim().toLowerCase();
-    return items.filter(it =>
-      JSON.stringify(it.group) === keyStr && (!q || it.name.toLowerCase().includes(q))
-    );
+    return items.filter(it => {
+      if (selectedGroup && JSON.stringify(it.group) !== JSON.stringify(selectedGroup.key)) {
+        return false;
+      }
+      return !q || it.name.toLowerCase().includes(q) || it.path.toLowerCase().includes(q);
+    });
   }, [items, selectedGroup, filter]);
 
   const groupOptions = useMemo(
@@ -90,20 +120,19 @@ function Collection({ state, run }) {
     [state.groups]
   );
 
+  const legendSegments = useMemo(() => {
+    if (!totalItems) return [];
+    return nonEmptyGroups.slice(0, 6).map(g => ({
+      ...g,
+      id: JSON.stringify(g.key),
+      pct: Math.max(1, Math.round((g.count / totalItems) * 100)),
+    }));
+  }, [nonEmptyGroups, totalItems]);
+
   return (
     <>
-      <section className="hero-card">
-        <div className="hero-stats">
-          <div className="stat">
-            <span className="stat-value">{totalItems}</span>
-            <span className="stat-label">{t("已收纳条目", "Collected items")}</span>
-          </div>
-          <div className="stat-divider" aria-hidden="true" />
-          <div className="stat">
-            <span className="stat-value">{activeGroups}</span>
-            <span className="stat-label">{t("活跃分类", "Active groups")}</span>
-          </div>
-        </div>
+      {/* Top action strip */}
+      <div className="toolbar-strip">
         <div className="actions wrap">
           <button className="primary" onClick={() => run({ type: "organize" })}>
             {t("立即整理桌面", "Organize desktop")}
@@ -112,12 +141,205 @@ function Collection({ state, run }) {
             {t("恢复桌面图标", "Restore desktop icons")}
           </button>
         </div>
+        <div className="strip-meta">
+          <span>{t("快捷栏", "Main bar")} <strong>{pinnedOnBar}/{state.barCapacity}</strong></span>
+          <span>{t("活跃分类", "Active groups")} <strong>{activeGroups}</strong></span>
+        </div>
+      </div>
+
+      {/* Horizontal category filter pills */}
+      <div className="filter-pills" role="group" aria-label={t("按分类筛选", "Filter by category")}>
+        <button
+          type="button"
+          className="filter-pill"
+          aria-pressed={selectedKey === "all"}
+          onClick={() => setSelectedKey("all")}
+        >
+          <span>{t("全部", "All")}</span>
+        </button>
+        {pillGroups.map(({ key, name, count }) => {
+          const id = JSON.stringify(key);
+          const active = selectedKey === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              className="filter-pill"
+              data-hue={groupHue(key)}
+              data-empty={count === 0 ? "true" : undefined}
+              aria-pressed={active}
+              onClick={() => setSelectedKey(active ? "all" : id)}
+            >
+              <Icon name={groupIconName(key)} />
+              <span>{name}</span>
+              <span className="pill-num">{count}</span>
+            </button>
+          );
+        })}
+        {emptyCount > 0 && (
+          <button
+            type="button"
+            className="filter-pill subtle-toggle"
+            onClick={() => setShowEmpty(v => !v)}
+          >
+            <span>
+              {showEmpty
+                ? t("隐藏空分类", "Hide empty")
+                : t(`+${emptyCount} 空分类`, `+${emptyCount} empty`)}
+            </span>
+          </button>
+        )}
+      </div>
+
+      {/* Borderless editorial KPI metrics row */}
+      <section className="metrics-row" aria-label={t("收纳概览指标", "Collection metrics")}>
+        <div className="metric">
+          <span className="metric-label">{t("已收纳合计", "Total collected")}</span>
+          <div className="metric-value">
+            <strong>{totalItems}</strong>
+            <span className="metric-unit">{t("项", "items")}</span>
+          </div>
+        </div>
+        <div className="metric">
+          <span className="metric-label">{t("活跃分类", "Active groups")}</span>
+          <div className="metric-value">
+            <strong>{activeGroups}</strong>
+            <span className="metric-unit">/ {state.groups.length}</span>
+          </div>
+        </div>
+        <div className="metric">
+          <span className="metric-label">{t("自定义分组", "Custom folders")}</span>
+          <div className="metric-value">
+            <strong>{customFolders}</strong>
+          </div>
+        </div>
+        <div className="metric">
+          <span className="metric-label">{t("快捷栏占位", "Main bar slots")}</span>
+          <div className="metric-value">
+            <strong>{pinnedOnBar}</strong>
+            <span className="metric-unit">/ {state.barCapacity}</span>
+          </div>
+        </div>
+        <div className="metric">
+          <span className="metric-label">{t("自动整理", "Auto-sort")}</span>
+          <div className="metric-value">
+            <strong className={state.autoSort ? "is-live" : "is-off"}>
+              {state.autoSort ? t("已开启", "On") : t("已关闭", "Off")}
+            </strong>
+          </div>
+        </div>
       </section>
 
-      <section className="sheet">
+      {/* Stacked proportion bar + clickable legend */}
+      <div className="distribution-block">
+        <div className="distribution-bar" aria-hidden="true">
+          {totalItems > 0 ? (
+            nonEmptyGroups.map(g => (
+              <span
+                key={JSON.stringify(g.key)}
+                className="distribution-seg"
+                data-hue={groupHue(g.key)}
+                style={{ flexGrow: g.count }}
+                title={`${g.name}: ${g.count}`}
+              />
+            ))
+          ) : (
+            <span className="distribution-empty" />
+          )}
+        </div>
+        {legendSegments.length > 0 && (
+          <div className="distribution-legend">
+            {legendSegments.map(seg => (
+              <button
+                key={seg.id}
+                type="button"
+                className="legend-item"
+                data-hue={groupHue(seg.key)}
+                aria-pressed={selectedKey === seg.id}
+                onClick={() => setSelectedKey(selectedKey === seg.id ? "all" : seg.id)}
+              >
+                <i className="legend-swatch" aria-hidden="true" />
+                <span className="legend-name">{seg.name}</span>
+                <strong>{seg.pct}%</strong>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Item browser directly on canvas */}
+      <section className="section-block" aria-label={t("收纳条目列表", "Collected items")}>
+        <div className="section-head">
+          <div className="section-heading">
+            <h2>{selectedGroup ? selectedGroup.name : t("全部收藏", "All collected items")}</h2>
+            <span className="heading-meta">{visibleItems.length} {t("项", "items")}</span>
+          </div>
+          <div className="actions">
+            <div className="search-field">
+              <Icon name="search" />
+              <input
+                value={filter}
+                onChange={e => setFilter(e.target.value)}
+                placeholder={t("筛选文件名或路径…", "Filter by name or path…")}
+                aria-label={t("筛选收纳条目", "Filter collected items")}
+              />
+            </div>
+            {selectedGroup && (
+              <button
+                type="button"
+                className="ghost-btn"
+                onClick={() => run({ type: "showGroup", group: selectedGroup.key })}
+              >
+                <Icon name="external" />
+                <span>{t("在岛上打开", "Open on island")}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {visibleItems.length ? (
+          <div className="editorial-list browser-scroll">
+            {visibleItems.map(item => (
+              <div className="editorial-row" key={item.path}>
+                <span className="row-glyph">
+                  <Icon name={item.directory ? "directory" : "file"} />
+                </span>
+                <div className="row-copy">
+                  <span className="row-primary">{item.name}</span>
+                  <small className="row-sub" title={item.path}>{item.path}</small>
+                </div>
+                <div className="actions">
+                  <Choice
+                    id={`move-${item.path}`}
+                    label={t("移至分类", "Move to group")}
+                    value={JSON.stringify(item.group)}
+                    options={groupOptions}
+                    onChange={next => run({ type: "moveItem", path: item.path, group: JSON.parse(next) }, t("已移动条目", "Item moved"))}
+                  />
+                  <ToolButton
+                    icon="remove"
+                    className="subtle-danger"
+                    label={t("从收纳中移除", "Remove from collection")}
+                    onClick={() => run({ type: "removeItem", path: item.path }, t("已从收纳移除", "Removed from collection"))}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="empty-inline">
+            {filter.trim()
+              ? t("没有匹配的条目。", "No matching items.")
+              : t("当前范围尚无收藏，可直接将桌面文件拖入灵动岛或点击上方「立即整理桌面」。", "No items here yet. Drag files onto the island or click Organize desktop above.")}
+          </p>
+        )}
+      </section>
+
+      {/* Auto-sort behavior */}
+      <section className="section-block">
         <label className="setting-row switch-row">
           <div>
-            <span>{t("自动整理新收藏", "Sort new items automatically")}</span>
+            <span className="row-label">{t("自动整理新收藏", "Sort new items automatically")}</span>
             <small className="row-hint">
               {t("拖入桌面文件或快捷方式时，自动匹配整理规则归入对应分类。", "Automatically classify newly dropped files and shortcuts using your sorting rules.")}
             </small>
@@ -130,104 +352,10 @@ function Collection({ state, run }) {
           />
           <span className="switch" aria-hidden="true" />
         </label>
-        <p className="desktop-hint">
-          {t("整理仅收纳索引并收起桌面图标（含回收站），文件始终保留在原磁盘路径，不会移动或删除。", "Organizing indexes desktop shortcuts and hides desktop icons (including Recycle Bin). Original files stay untouched on disk.")}
+        <p className="footnote">
+          {t("整理仅收纳索引并收起桌面图标（含回收站），文件始终保留在原磁盘路径，不会移动或删除。", "Organizing indexes desktop shortcuts and hides desktop icons (including Recycle Bin). Original files remain untouched on disk.")}
         </p>
       </section>
-
-      <div className="section-title">
-        <h2>{t("分类与文件夹", "Categories & folders")}</h2>
-        <button onClick={() => run({ type: "showGroup", group: { builtin: "other" } })}>
-          {t("在岛上查看「其他」", "Open Other on island")}
-        </button>
-      </div>
-
-      <div className="groups">
-        {state.groups.map(({ key, name, count }) => {
-          const id = JSON.stringify(key);
-          const active = selectedKey === id;
-          return (
-            <button
-              key={id}
-              className="group"
-              data-hue={groupHue(key)}
-              data-empty={count === 0 ? "true" : undefined}
-              aria-pressed={active}
-              onClick={() => {
-                setSelectedKey(active ? null : id);
-                setFilter("");
-              }}
-            >
-              <span className="group-icon"><Icon name={groupIconName(key)} /></span>
-              <span className="group-name">{name}</span>
-              <small>{count}</small>
-            </button>
-          );
-        })}
-      </div>
-
-      {selectedGroup && (
-        <section className="sheet browser-card" aria-label={selectedGroup.name}>
-          <div className="browser-head">
-            <div className="browser-title" data-hue={groupHue(selectedGroup.key)}>
-              <Icon name={groupIconName(selectedGroup.key)} />
-              <strong>{selectedGroup.name}</strong>
-              <span className="pill-count">{selectedGroup.count}</span>
-            </div>
-            <div className="actions">
-              <div className="search-field">
-                <Icon name="search" />
-                <input
-                  value={filter}
-                  onChange={e => setFilter(e.target.value)}
-                  placeholder={t("筛选本组条目…", "Filter items…")}
-                  aria-label={t("筛选本组条目", "Filter group items")}
-                />
-              </div>
-              <ToolButton
-                icon="external"
-                label={t("在灵动岛打开此分类", "Open this group on the island")}
-                onClick={() => run({ type: "showGroup", group: selectedGroup.key })}
-              />
-            </div>
-          </div>
-
-          {visibleItems.length ? (
-            <div className="browser-list">
-              {visibleItems.map(item => (
-                <div className="browser-row" key={item.path}>
-                  <Icon name={item.directory ? "directory" : "file"} />
-                  <div className="browser-item-info">
-                    <span className="browser-item-name">{item.name}</span>
-                    <small className="browser-item-path" title={item.path}>{item.path}</small>
-                  </div>
-                  <div className="actions">
-                    <Choice
-                      id={`move-${item.path}`}
-                      label={t("移至分类", "Move to group")}
-                      value={JSON.stringify(item.group)}
-                      options={groupOptions}
-                      onChange={next => run({ type: "moveItem", path: item.path, group: JSON.parse(next) }, t("已移动条目", "Item moved"))}
-                    />
-                    <ToolButton
-                      icon="remove"
-                      className="subtle-danger"
-                      label={t("从收纳中移除", "Remove from collection")}
-                      onClick={() => run({ type: "removeItem", path: item.path }, t("已从收纳移除", "Removed from collection"))}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="browser-empty">
-              {filter.trim()
-                ? t("没有匹配的条目。", "No matching items.")
-                : t("该分类目前为空，可将桌面文件直接拖入灵动岛。", "This category is empty. Drag files onto the island to collect them.")}
-            </p>
-          )}
-        </section>
-      )}
     </>
   );
 }
@@ -236,32 +364,48 @@ function General({ state, run }) {
   const t = useText();
   return (
     <>
-      <div className="section-title"><h2>{t("界面语言", "Display language")}</h2></div>
-      <div className="sheet" role="radiogroup" aria-label={t("界面语言", "Language")}>
-        {[
-          ["system", t("跟随系统", "Follow system")],
-          ["zh-CN", "简体中文"],
-          ["en", "English"],
-        ].map(([value, name]) => (
-          <label className="setting-row language-row" key={value}>
-            <input
-              type="radio"
-              name="language"
-              value={value}
-              checked={state.language === value}
-              onChange={() => run({ type: "language", language: value })}
-            />
-            <span>{name}</span>
-            {value === "system" && <small>{state.systemLanguage}</small>}
-          </label>
-        ))}
-      </div>
+      <section className="section-block first-block">
+        <div className="section-head">
+          <div className="section-heading">
+            <h2>{t("界面语言", "Display language")}</h2>
+          </div>
+        </div>
+        <div className="editorial-list" role="radiogroup" aria-label={t("界面语言", "Language")}>
+          {[
+            ["system", t("跟随系统", "Follow system"), state.systemLanguage],
+            ["zh-CN", "简体中文", "zh-CN"],
+            ["en", "English", "en"],
+          ].map(([value, name, meta]) => {
+            const checked = state.language === value;
+            return (
+              <label className={"editorial-row language-row" + (checked ? " is-checked" : "")} key={value}>
+                <input
+                  type="radio"
+                  name="language"
+                  value={value}
+                  checked={checked}
+                  onChange={() => run({ type: "language", language: value })}
+                />
+                <span className="row-primary">{name}</span>
+                <small className="lang-meta">{meta}</small>
+                <span className="lang-check" aria-hidden="true">
+                  {checked && <Icon name="check" />}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </section>
 
-      <div className="section-title"><h2>{t("开机启动", "Startup")}</h2></div>
-      <section className="sheet">
+      <section className="section-block">
+        <div className="section-head">
+          <div className="section-heading">
+            <h2>{t("开机启动", "Startup")}</h2>
+          </div>
+        </div>
         <label className="setting-row switch-row">
           <div>
-            <span>{t("登录 Windows 后自动启动", "Start automatically when you sign in")}</span>
+            <span className="row-label">{t("登录 Windows 后自动启动", "Start automatically when you sign in")}</span>
             <small className="row-hint">
               {t("仅在后台常驻灵动岛，不会自动弹出设置窗口；只对当前 Windows 用户生效。", "Launches the island quietly in the background without opening Settings. Current Windows user only.")}
             </small>
@@ -361,33 +505,55 @@ function Settings() {
     <LanguageContext.Provider value={locale}>
       <div className="layout">
         <aside>
-          <div className="brand" data-tauri-drag-region>
-            <img src={logo} alt="" draggable="false" />
-            <strong>GuiyuX</strong>
+          <div className="sidebar-head" data-tauri-drag-region>
+            <div className="brand">
+              <img src={logo} alt="" draggable="false" />
+              <span>GuiyuX</span>
+            </div>
+            <strong className="sidebar-title">{t("设置", "Settings")}</strong>
           </div>
           <nav aria-label={t("设置页面", "Settings pages")}>
-            {Object.entries(pages).map(([id, { title }]) => (
-              <button
-                key={id}
-                aria-current={page === id ? "page" : undefined}
-                onClick={() => navigate(id)}
-              >
-                <Icon name={id} />
-                <span>{t(...title)}</span>
-              </button>
+            {navGroups.map(group => (
+              <div className="nav-group" key={group.label[1]}>
+                <div className="nav-group-label">{t(...group.label)}</div>
+                {group.items.map(id => (
+                  <button
+                    key={id}
+                    aria-current={page === id ? "page" : undefined}
+                    onClick={() => navigate(id)}
+                  >
+                    <Icon name={id} />
+                    <span>{t(...pages[id].title)}</span>
+                  </button>
+                ))}
+              </div>
             ))}
           </nav>
+          <div className="sidebar-foot">
+            <button
+              type="button"
+              className="sidebar-foot-btn"
+              onClick={() => run({ type: "showGroup", group: { builtin: "other" } })}
+            >
+              <Icon name="other" />
+              <span>{t("在岛上查看「其他」", "Open Other on island")}</span>
+              <Icon name="right" className="foot-chevron" />
+            </button>
+          </div>
         </aside>
         <main>
-          <header className="page-heading" data-tauri-drag-region>
-            <div className="heading-copy">
-              <h1>{t(...pages[page].title)}</h1>
-              <p>{t(...pages[page].description)}</p>
-            </div>
+          <div className="window-bar" data-tauri-drag-region>
             <WindowControls windowHandle={windowHandle} failed={failed} />
-          </header>
+          </div>
           <div className="page-content" key={page}>
             <div className="content-column">
+              <header className="editorial-header">
+                <h1>{t(...pages[page].title)}</h1>
+                <div className="editorial-intro">
+                  <p>{t(...pages[page].description)}</p>
+                </div>
+              </header>
+
               {state && page === "collection" && <Collection state={state} run={run} />}
               {state && page === "bar" && <Shortcuts state={state} run={run} failed={failed} />}
               {state && page === "rules" && <Rules state={state} run={run} />}
@@ -400,6 +566,7 @@ function Settings() {
                 />
               )}
               {state && page === "general" && <General state={state} run={run} />}
+
               <div role="status" className="notice">{status}</div>
               {error && <div role="alert" className="error">{error}</div>}
               {!state && error && (

@@ -231,212 +231,234 @@ export default function Appearance({ state, run, saved, failed }) {
         />
       </div>
 
-      <div className="section-title"><h2>{t("停靠与唤出", "Dock & trigger")}</h2></div>
-      <section className="sheet">
-        <div className="setting-row dock-picker-row">
-          <div>
-            <span className="row-label">{t("停靠边缘", "Dock edge")}</span>
-            <small className="row-hint">{t("选择灵动岛吸附在屏幕工作区的哪一侧。", "Choose which screen edge the island docks to.")}</small>
-          </div>
-          <div className="edge-picker" role="group" aria-label={t("停靠边缘", "Dock edge")}>
-            {[
-              ["top", t("顶", "T"), t("顶部", "Top")],
-              ["left", t("左", "L"), t("左侧", "Left")],
-              ["right", t("右", "R"), t("右侧", "Right")],
-              ["bottom", t("底", "B"), t("底部", "Bottom")],
-            ].map(([edge, shortLabel, fullLabel]) => (
-              <button
-                key={edge}
-                type="button"
-                className={`edge-btn edge-${edge}`}
-                aria-pressed={state.dock.edge === edge}
-                title={fullLabel}
-                aria-label={fullLabel}
-                onClick={() => run({ type: "dockEdge", edge })}
-              >
-                {shortLabel}
-              </button>
-            ))}
-            <span className="edge-screen" aria-hidden="true" />
+      <section className="section-block">
+        <div className="section-head">
+          <div className="section-heading">
+            <h2>{t("停靠与唤出", "Dock & trigger")}</h2>
           </div>
         </div>
-
-        <div className="setting-row">
-          <div>
-            <span className="row-label">{t("显示方式", "Display mode")}</span>
-            <small className="row-hint">
-              {state.dock.mode === "autoHide"
-                ? t("鼠标移至边缘圆弧即可展开，移开自动收起。", "Hover the edge arc to open, move away to tuck back.")
-                : t("桌面始终保留胶囊，点击后展开快捷栏。", "Keep a slim capsule visible and click to open.")}
-            </small>
-          </div>
-          <div className="segmented" role="group" aria-label={t("显示方式", "Display mode")}>
-            <button
-              type="button"
-              aria-pressed={state.dock.mode === "autoHide"}
-              onClick={() => run({ type: "dockMode", mode: "autoHide" })}
-            >
-              {t("自动隐藏", "Auto-hide")}
-            </button>
-            <button
-              type="button"
-              aria-pressed={state.dock.mode === "alwaysVisible"}
-              onClick={() => run({ type: "dockMode", mode: "alwaysVisible" })}
-            >
-              {t("常驻显示", "Always visible")}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <div className="section-title"><h2>{t("材质预设与透明度", "Surface presets & glass")}</h2></div>
-      <div className="preset-grid">
-        {PRESETS.map(p => (
-          <button
-            key={p.id}
-            type="button"
-            className="preset-card"
-            aria-pressed={isPresetActive(p)}
-            onClick={() => {
-              setShowExpanded(true);
-              void commit(p.style);
-            }}
-          >
-            <strong>{t(p.zh, p.en)}</strong>
-            <small>{t(p.descZh, p.descEn)}</small>
-          </button>
-        ))}
-      </div>
-
-      <section className="sheet">
-        <div className="setting-row">
-          <span className="row-label">{t("背景材质", "Material")}</span>
-          <div className="segmented" role="group" aria-label={t("背景材质", "Material")}>
-            <button
-              type="button"
-              aria-pressed={style.frosted}
-              onClick={() => void commit({ ...latest.current, frosted: true })}
-            >
-              {t("毛玻璃", "Frosted")}
-            </button>
-            <button
-              type="button"
-              aria-pressed={!style.frosted}
-              onClick={() => void commit({ ...latest.current, frosted: false })}
-            >
-              {t("通透", "Clear")}
-            </button>
-          </div>
-        </div>
-
-        <div className="slider-setting">
-          <div className="setting-row">
-            <label htmlFor="percent">{t("背景透明度", "Transparency")}</label>
-            <div className="percent">
-              <input
-                id="percent"
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={3}
-                value={number}
-                onFocus={e => e.target.select()}
-                onChange={editNumber}
-                onBlur={finishNumber}
-                onKeyDown={e => {
-                  if (e.key === "Enter") {
-                    finishNumber();
-                    e.currentTarget.select();
-                  }
-                }}
-              />
-              <span>%</span>
+        <div className="editorial-list">
+          <div className="setting-row dock-picker-row">
+            <div>
+              <span className="row-label">{t("停靠边缘", "Dock edge")}</span>
+              <small className="row-hint">{t("选择灵动岛吸附在屏幕工作区的哪一侧。", "Choose which screen edge the island docks to.")}</small>
+            </div>
+            <div className="edge-picker" role="group" aria-label={t("停靠边缘", "Dock edge")}>
+              {[
+                ["top", t("顶", "T"), t("顶部", "Top")],
+                ["left", t("左", "L"), t("左侧", "Left")],
+                ["right", t("右", "R"), t("右侧", "Right")],
+                ["bottom", t("底", "B"), t("底部", "Bottom")],
+              ].map(([edge, shortLabel, fullLabel]) => (
+                <button
+                  key={edge}
+                  type="button"
+                  className={`edge-btn edge-${edge}`}
+                  aria-pressed={state.dock.edge === edge}
+                  title={fullLabel}
+                  aria-label={fullLabel}
+                  onClick={() => run({ type: "dockEdge", edge })}
+                >
+                  {shortLabel}
+                </button>
+              ))}
+              <span className="edge-screen" aria-hidden="true" />
             </div>
           </div>
-          <Slider.Root
-            className="slider"
-            min={0}
-            max={100}
-            step={1}
-            value={[style.transparency]}
-            onPointerDownCapture={() => { dragging.current = true; }}
-            onValueChange={([percent]) => preview("transparency", percent)}
-            onValueCommit={([percent]) => void commit({ ...latest.current, transparency: percent })}
-            onPointerCancel={endPointer}
-            onLostPointerCapture={endPointer}
-            onBlur={endPointer}
-          >
-            <Slider.Track className="slider-track">
-              <Slider.Range className="slider-range" />
-            </Slider.Track>
-            <Slider.Thumb
-              className="slider-thumb"
-              aria-label={t("背景透明度", "Transparency")}
-              aria-valuetext={style.transparency + "%"}
-            />
-          </Slider.Root>
-          <div className="scale"><span>0%</span><span>100%</span></div>
+
+          <div className="setting-row">
+            <div>
+              <span className="row-label">{t("显示方式", "Display mode")}</span>
+              <small className="row-hint">
+                {state.dock.mode === "autoHide"
+                  ? t("鼠标移至边缘圆弧即可展开，移开自动收起。", "Hover the edge arc to open, move away to tuck back.")
+                  : t("桌面始终保留胶囊，点击后展开快捷栏。", "Keep a slim capsule visible and click to open.")}
+              </small>
+            </div>
+            <div className="segmented" role="group" aria-label={t("显示方式", "Display mode")}>
+              <button
+                type="button"
+                aria-pressed={state.dock.mode === "autoHide"}
+                onClick={() => run({ type: "dockMode", mode: "autoHide" })}
+              >
+                {t("自动隐藏", "Auto-hide")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={state.dock.mode === "alwaysVisible"}
+                onClick={() => run({ type: "dockMode", mode: "alwaysVisible" })}
+              >
+                {t("常驻显示", "Always visible")}
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
-      <div className="section-title">
-        <h2>{t("高级尺寸与圆角", "Advanced spacing & radius")}</h2>
-        <button
-          type="button"
-          className="ghost-btn"
-          aria-expanded={showAdvanced}
-          onClick={() => setShowAdvanced(v => !v)}
-        >
-          <span>{showAdvanced ? t("收起微调", "Hide") : t("展开微调", "Customize")}</span>
-          <Icon name={showAdvanced ? "up" : "down"} />
-        </button>
-      </div>
-
-      {showAdvanced && (
-        <section className="sheet">
-          {[
-            ["edgeMargin", t("距屏幕工作区边缘", "Edge margin"), 48],
-            ["barPadding", t("快捷栏两端留白", "Bar end padding"), 24],
-            ["itemGap", t("快捷入口间距", "Shortcut spacing"), 24],
-            ["cornerRadius", t("面板圆角", "Panel corner radius"), 32],
-          ].map(([field, label, max]) => {
-            const value = style[field] ?? (state.dock.mode === "autoHide" ? 0 : 8);
+      <section className="section-block">
+        <div className="section-head">
+          <div className="section-heading">
+            <h2>{t("材质预设与透明度", "Surface presets & glass")}</h2>
+          </div>
+        </div>
+        <div className="preset-grid">
+          {PRESETS.map(p => {
+            const active = isPresetActive(p);
             return (
-              <div className="slider-setting" key={field}>
-                <div className="setting-row">
-                  <span id={field + "-label"}>{label}</span>
-                  <span className="mono-value">{value} px</span>
+              <button
+                key={p.id}
+                type="button"
+                className="preset-card"
+                aria-pressed={active}
+                onClick={() => {
+                  setShowExpanded(true);
+                  void commit(p.style);
+                }}
+              >
+                <div className="preset-head">
+                  <strong>{t(p.zh, p.en)}</strong>
+                  {active && <i className="live-dot" aria-hidden="true" />}
                 </div>
-                <Slider.Root
-                  className="slider"
-                  min={0}
-                  max={max}
-                  step={1}
-                  value={[value]}
-                  onPointerDownCapture={() => {
-                    dragging.current = true;
-                    setShowExpanded(true);
-                  }}
-                  onValueChange={([v]) => preview(field, v)}
-                  onValueCommit={([v]) => void commit({ ...latest.current, [field]: v })}
-                  onPointerCancel={endPointer}
-                  onLostPointerCapture={endPointer}
-                  onBlur={endPointer}
-                >
-                  <Slider.Track className="slider-track">
-                    <Slider.Range className="slider-range" />
-                  </Slider.Track>
-                  <Slider.Thumb
-                    className="slider-thumb"
-                    aria-labelledby={field + "-label"}
-                    aria-valuetext={value + " px"}
-                  />
-                </Slider.Root>
-              </div>
+                <small>{t(p.descZh, p.descEn)}</small>
+              </button>
             );
           })}
-        </section>
-      )}
+        </div>
+
+        <div className="editorial-list">
+          <div className="setting-row">
+            <span className="row-label">{t("背景材质", "Material")}</span>
+            <div className="segmented" role="group" aria-label={t("背景材质", "Material")}>
+              <button
+                type="button"
+                aria-pressed={style.frosted}
+                onClick={() => void commit({ ...latest.current, frosted: true })}
+              >
+                {t("毛玻璃", "Frosted")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={!style.frosted}
+                onClick={() => void commit({ ...latest.current, frosted: false })}
+              >
+                {t("通透", "Clear")}
+              </button>
+            </div>
+          </div>
+
+          <div className="slider-setting">
+            <div className="setting-row">
+              <label htmlFor="percent" className="row-label">{t("背景透明度", "Transparency")}</label>
+              <div className="percent">
+                <input
+                  id="percent"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={3}
+                  value={number}
+                  onFocus={e => e.target.select()}
+                  onChange={editNumber}
+                  onBlur={finishNumber}
+                  onKeyDown={e => {
+                    if (e.key === "Enter") {
+                      finishNumber();
+                      e.currentTarget.select();
+                    }
+                  }}
+                />
+                <span>%</span>
+              </div>
+            </div>
+            <Slider.Root
+              className="slider"
+              min={0}
+              max={100}
+              step={1}
+              value={[style.transparency]}
+              onPointerDownCapture={() => { dragging.current = true; }}
+              onValueChange={([percent]) => preview("transparency", percent)}
+              onValueCommit={([percent]) => void commit({ ...latest.current, transparency: percent })}
+              onPointerCancel={endPointer}
+              onLostPointerCapture={endPointer}
+              onBlur={endPointer}
+            >
+              <Slider.Track className="slider-track">
+                <Slider.Range className="slider-range" />
+              </Slider.Track>
+              <Slider.Thumb
+                className="slider-thumb"
+                aria-label={t("背景透明度", "Transparency")}
+                aria-valuetext={style.transparency + "%"}
+              />
+            </Slider.Root>
+            <div className="scale"><span>0%</span><span>100%</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section className="section-block">
+        <div className="section-head">
+          <div className="section-heading">
+            <h2>{t("高级尺寸与圆角", "Advanced spacing & radius")}</h2>
+          </div>
+          <button
+            type="button"
+            className="ghost-btn"
+            aria-expanded={showAdvanced}
+            onClick={() => setShowAdvanced(v => !v)}
+          >
+            <span>{showAdvanced ? t("收起微调", "Hide") : t("展开微调", "Customize")}</span>
+            <Icon name={showAdvanced ? "up" : "down"} />
+          </button>
+        </div>
+
+        {showAdvanced && (
+          <div className="editorial-list">
+            {[
+              ["edgeMargin", t("距屏幕工作区边缘", "Edge margin"), 48],
+              ["barPadding", t("快捷栏两端留白", "Bar end padding"), 24],
+              ["itemGap", t("快捷入口间距", "Shortcut spacing"), 24],
+              ["cornerRadius", t("面板圆角", "Panel corner radius"), 32],
+            ].map(([field, label, max]) => {
+              const value = style[field] ?? (state.dock.mode === "autoHide" ? 0 : 8);
+              return (
+                <div className="slider-setting" key={field}>
+                  <div className="setting-row">
+                    <span id={field + "-label"} className="row-label">{label}</span>
+                    <span className="mono-value">{value} px</span>
+                  </div>
+                  <Slider.Root
+                    className="slider"
+                    min={0}
+                    max={max}
+                    step={1}
+                    value={[value]}
+                    onPointerDownCapture={() => {
+                      dragging.current = true;
+                      setShowExpanded(true);
+                    }}
+                    onValueChange={([v]) => preview(field, v)}
+                    onValueCommit={([v]) => void commit({ ...latest.current, [field]: v })}
+                    onPointerCancel={endPointer}
+                    onLostPointerCapture={endPointer}
+                    onBlur={endPointer}
+                  >
+                    <Slider.Track className="slider-track">
+                      <Slider.Range className="slider-range" />
+                    </Slider.Track>
+                    <Slider.Thumb
+                      className="slider-thumb"
+                      aria-labelledby={field + "-label"}
+                      aria-valuetext={value + " px"}
+                    />
+                  </Slider.Root>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </>
   );
 }

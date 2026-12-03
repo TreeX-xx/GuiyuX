@@ -5,8 +5,8 @@ import { Icon, ShortcutIcon, ToolButton, shortcutHue, useText } from "./componen
 export default function Shortcuts({ state, run, failed }) {
   const t = useText();
   const [newFolder, setNewFolder] = useState("");
-  const [editingFolder, setEditingFolder] = useState(null); // { id, name }
-  const [deleteTarget, setDeleteTarget] = useState(null); // { id, name }
+  const [editingFolder, setEditingFolder] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [dragIndex, setDragIndex] = useState(null);
   const [dropIndex, setDropIndex] = useState(null);
   const confirmDialog = useRef(null);
@@ -69,119 +69,128 @@ export default function Shortcuts({ state, run, failed }) {
 
   return (
     <>
-      <div className="section-title">
-        <h2>{t("主栏固定入口", "Pinned to main bar")}</h2>
-        <span className="pill-count">
-          {Math.min(pinnedRows.length, state.barCapacity)} / {state.barCapacity}
-        </span>
-      </div>
-      <div className="sheet list-card" aria-label={t("主栏固定入口", "Pinned shortcuts")}>
-        {pinnedRows.length ? (
-          pinnedRows.map((row, idx) => {
-            const overflow = idx >= state.barCapacity;
-            const keyStr = JSON.stringify(row.key);
-            return (
-              <div
-                key={keyStr}
-                className={
-                  "bar-row" +
-                  (dragIndex === idx ? " is-dragging" : "") +
-                  (dropIndex === idx && dragIndex !== idx ? " is-drop-target" : "")
-                }
-                data-hue={shortcutHue(row)}
-                draggable
-                onDragStart={e => {
-                  setDragIndex(idx);
-                  e.dataTransfer.effectAllowed = "move";
-                  e.dataTransfer.setData("text/plain", String(idx));
-                }}
-                onDragOver={e => {
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                  if (dropIndex !== idx) setDropIndex(idx);
-                }}
-                onDragLeave={() => {
-                  if (dropIndex === idx) setDropIndex(null);
-                }}
-                onDrop={e => {
-                  e.preventDefault();
-                  handleDrop(idx);
-                }}
-                onDragEnd={() => {
-                  setDragIndex(null);
-                  setDropIndex(null);
-                }}
-              >
-                <span className="drag-handle" aria-hidden="true"><Icon name="grip" /></span>
-                <span className="row-icon"><ShortcutIcon row={row} /></span>
-                <div className="row-copy">
-                  <div className="row-title-line">
-                    <span>{row.title}</span>
-                    {overflow && (
-                      <span className="tag-muted">{t("更多抽屉", "In More")}</span>
-                    )}
+      <section className="section-block first-block">
+        <div className="section-head">
+          <div className="section-heading">
+            <h2>{t("主栏固定入口", "Pinned to main bar")}</h2>
+            <span className="heading-meta">
+              {Math.min(pinnedRows.length, state.barCapacity)} / {state.barCapacity}
+            </span>
+          </div>
+          <small>{t("可拖拽排序，超出槽位将收入「更多」", "Drag to reorder; overflow appears in More")}</small>
+        </div>
+
+        <div className="editorial-list" aria-label={t("主栏固定入口", "Pinned shortcuts")}>
+          {pinnedRows.length ? (
+            pinnedRows.map((row, idx) => {
+              const overflow = idx >= state.barCapacity;
+              const keyStr = JSON.stringify(row.key);
+              return (
+                <div
+                  key={keyStr}
+                  className={
+                    "editorial-row bar-row" +
+                    (dragIndex === idx ? " is-dragging" : "") +
+                    (dropIndex === idx && dragIndex !== idx ? " is-drop-target" : "")
+                  }
+                  data-hue={shortcutHue(row)}
+                  draggable
+                  onDragStart={e => {
+                    setDragIndex(idx);
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", String(idx));
+                  }}
+                  onDragOver={e => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (dropIndex !== idx) setDropIndex(idx);
+                  }}
+                  onDragLeave={() => {
+                    if (dropIndex === idx) setDropIndex(null);
+                  }}
+                  onDrop={e => {
+                    e.preventDefault();
+                    handleDrop(idx);
+                  }}
+                  onDragEnd={() => {
+                    setDragIndex(null);
+                    setDropIndex(null);
+                  }}
+                >
+                  <span className="drag-handle" aria-hidden="true"><Icon name="grip" /></span>
+                  <span className="row-glyph tinted"><ShortcutIcon row={row} /></span>
+                  <div className="row-copy">
+                    <div className="row-title-line">
+                      <span className="row-primary">{row.title}</span>
+                      {overflow && (
+                        <span className="tag-muted">{t("更多抽屉", "In More")}</span>
+                      )}
+                    </div>
+                    {row.key.item && <small className="row-sub" title={row.key.item}>{row.key.item}</small>}
                   </div>
-                  {row.key.item && <small title={row.key.item}>{row.key.item}</small>}
+                  <div className="actions">
+                    <ToolButton
+                      icon="up"
+                      label={t("上移", "Move up")}
+                      disabled={idx === 0}
+                      onClick={() => run({ type: "moveShortcut", key: row.key, down: false }, saved)}
+                    />
+                    <ToolButton
+                      icon="lower"
+                      label={t("下移", "Move down")}
+                      disabled={idx + 1 >= pinnedRows.length}
+                      onClick={() => run({ type: "moveShortcut", key: row.key, down: true }, saved)}
+                    />
+                    <ToolButton
+                      icon="unpin"
+                      label={t("取消固定", "Unpin")}
+                      onClick={() => run({ type: "pin", key: row.key, pinned: false }, saved)}
+                    />
+                  </div>
                 </div>
-                <div className="actions">
-                  <ToolButton
-                    icon="up"
-                    label={t("上移", "Move up")}
-                    disabled={idx === 0}
-                    onClick={() => run({ type: "moveShortcut", key: row.key, down: false }, saved)}
-                  />
-                  <ToolButton
-                    icon="lower"
-                    label={t("下移", "Move down")}
-                    disabled={idx + 1 >= pinnedRows.length}
-                    onClick={() => run({ type: "moveShortcut", key: row.key, down: true }, saved)}
-                  />
-                  <ToolButton
-                    icon="unpin"
-                    label={t("取消固定", "Unpin")}
-                    onClick={() => run({ type: "pin", key: row.key, pinned: false }, saved)}
-                  />
-                </div>
-              </div>
-            );
-          })
-        ) : (
-          <p className="browser-empty">{t("主栏暂无固定入口，可从下方选择固定。", "No pinned shortcuts yet. Pin any group below.")}</p>
-        )}
-      </div>
+              );
+            })
+          ) : (
+            <p className="empty-inline">{t("主栏暂无固定入口，可从下方选择固定。", "No pinned shortcuts yet. Pin any group below.")}</p>
+          )}
+        </div>
+      </section>
 
       {unpinnedRows.length > 0 && (
-        <>
-          <div className="section-title">
-            <h2>{t("未固定分类（显示在「更多」）", "Available in More")}</h2>
-            <small>{t("点击图钉固定到主栏", "Pin to add to main bar")}</small>
+        <section className="section-block">
+          <div className="section-head">
+            <div className="section-heading">
+              <h2>{t("未固定分类", "Available in More")}</h2>
+              <span className="heading-meta">{unpinnedRows.length}</span>
+            </div>
+            <small>{t("点击固定到主栏", "Click to pin to main bar")}</small>
           </div>
-          <div className="sheet list-card">
+          <div className="filter-pills">
             {unpinnedRows.map(row => (
-              <div className="bar-row" key={JSON.stringify(row.key)} data-hue={shortcutHue(row)}>
-                <span className="row-icon"><ShortcutIcon row={row} /></span>
-                <div className="row-copy">
-                  <span>{row.title}</span>
-                </div>
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  onClick={() => run({ type: "pin", key: row.key, pinned: true }, saved)}
-                >
-                  <Icon name="pin" />
-                  <span>{t("固定", "Pin")}</span>
-                </button>
-              </div>
+              <button
+                key={JSON.stringify(row.key)}
+                type="button"
+                className="filter-pill pin-chip"
+                data-hue={shortcutHue(row)}
+                onClick={() => run({ type: "pin", key: row.key, pinned: true }, saved)}
+              >
+                <ShortcutIcon row={row} />
+                <span>{row.title}</span>
+                <Icon name="plus" className="chip-plus" />
+              </button>
             ))}
           </div>
-        </>
+        </section>
       )}
 
-      <div className="section-title">
-        <h2>{t("自定义收纳文件夹", "Collection folders")}</h2>
-      </div>
-      <section className="sheet folder-card">
-        <form className="folder-create" onSubmit={handleCreateFolder}>
+      <section className="section-block">
+        <div className="section-head">
+          <div className="section-heading">
+            <h2>{t("自定义收纳文件夹", "Collection folders")}</h2>
+            <span className="heading-meta">{customFolders.length}</span>
+          </div>
+        </div>
+        <form className="inline-create" onSubmit={handleCreateFolder}>
           <input
             className="grow"
             aria-label={t("新建文件夹名称", "New folder name")}
@@ -195,13 +204,13 @@ export default function Shortcuts({ state, run, failed }) {
           </button>
         </form>
         {customFolders.length ? (
-          <div className="folder-list">
+          <div className="editorial-list">
             {customFolders.map(folder => {
               const id = folder.key.folder;
               const isEditing = editingFolder?.id === id;
               return (
-                <div className="bar-row" key={id} data-hue="customFolder">
-                  <span className="row-icon"><Icon name="customFolder" /></span>
+                <div className="editorial-row" key={id} data-hue="customFolder">
+                  <span className="row-glyph tinted"><Icon name="customFolder" /></span>
                   {isEditing ? (
                     <form className="inline-rename" onSubmit={handleRenameFolder}>
                       <input
@@ -220,8 +229,8 @@ export default function Shortcuts({ state, run, failed }) {
                   ) : (
                     <>
                       <div className="row-copy">
-                        <span>{folder.name}</span>
-                        <small>{folder.count} {t("项收藏", "items")}</small>
+                        <span className="row-primary">{folder.name}</span>
+                        <small className="row-sub">{folder.count} {t("项收藏", "items")}</small>
                       </div>
                       <div className="actions">
                         <ToolButton
@@ -243,45 +252,50 @@ export default function Shortcuts({ state, run, failed }) {
             })}
           </div>
         ) : (
-          <p className="browser-empty">
+          <p className="empty-inline">
             {t("还没有自定义收纳文件夹，适合按项目或工作流归档常用内容。", "No custom folders yet. Create one to group project-specific files and apps.")}
           </p>
         )}
       </section>
 
-      <div className="section-title">
-        <h2>{t("本地直达路径", "Local shortcuts")}</h2>
-        <div className="actions">
-          <button type="button" onClick={() => pick(false)}>{t("固定文件…", "Pin file…")}</button>
-          <button type="button" onClick={() => pick(true)}>{t("固定目录…", "Pin directory…")}</button>
+      <section className="section-block">
+        <div className="section-head">
+          <div className="section-heading">
+            <h2>{t("本地直达路径", "Local shortcuts")}</h2>
+            <span className="heading-meta">{localPaths.length}</span>
+          </div>
+          <div className="actions">
+            <button type="button" onClick={() => pick(false)}>{t("固定文件…", "Pin file…")}</button>
+            <button type="button" onClick={() => pick(true)}>{t("固定目录…", "Pin directory…")}</button>
+          </div>
         </div>
-      </div>
-      <section className="sheet list-card">
         {localPaths.length ? (
-          localPaths.map(row => (
-            <div className="bar-row" key={row.key.item} data-hue={shortcutHue(row)}>
-              <span className="row-icon"><ShortcutIcon row={row} /></span>
-              <div className="row-copy">
-                <span>{row.title}</span>
-                <small title={row.key.item}>{row.key.item}</small>
+          <div className="editorial-list">
+            {localPaths.map(row => (
+              <div className="editorial-row" key={row.key.item} data-hue={shortcutHue(row)}>
+                <span className="row-glyph tinted"><ShortcutIcon row={row} /></span>
+                <div className="row-copy">
+                  <span className="row-primary">{row.title}</span>
+                  <small className="row-sub" title={row.key.item}>{row.key.item}</small>
+                </div>
+                <div className="actions">
+                  {row.directory && (
+                    <button type="button" onClick={() => pick(true, row.key)}>
+                      {t("更换目录…", "Change…")}
+                    </button>
+                  )}
+                  <ToolButton
+                    icon="unpin"
+                    label={t("从快捷栏移除", "Unpin")}
+                    onClick={() => run({ type: "pin", key: row.key, pinned: false }, saved)}
+                  />
+                </div>
               </div>
-              <div className="actions">
-                {row.directory && (
-                  <button type="button" onClick={() => pick(true, row.key)}>
-                    {t("更换目录…", "Change…")}
-                  </button>
-                )}
-                <ToolButton
-                  icon="unpin"
-                  label={t("从快捷栏移除", "Unpin")}
-                  onClick={() => run({ type: "pin", key: row.key, pinned: false }, saved)}
-                />
-              </div>
-            </div>
-          ))
+            ))}
+          </div>
         ) : (
-          <p className="browser-empty">
-            {t("尚未固定本地文件或目录，点击右上角按钮添加一键直达入口。", "No pinned local files or directories yet.")}
+          <p className="empty-inline">
+            {t("尚未固定本地文件或目录，点击右侧按钮添加一键直达入口。", "No pinned local files or directories yet.")}
           </p>
         )}
       </section>

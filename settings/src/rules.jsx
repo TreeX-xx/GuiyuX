@@ -69,157 +69,170 @@ export default function Rules({ state, run }) {
 
   return (
     <>
-      <div className="section-title">
-        <h2>{t("自定义规则优先顺序", "Custom rule priority")}</h2>
-        <button
-          type="button"
-          className="ghost-btn"
-          onClick={() => {
-            select(null);
-            pattern.current?.focus();
+      <section className="section-block first-block">
+        <div className="section-head">
+          <div className="section-heading">
+            <h2>{t("自定义规则优先顺序", "Custom rule priority")}</h2>
+            <span className="heading-meta">{state.rules.length}</span>
+          </div>
+          <button
+            type="button"
+            className="ghost-btn"
+            onClick={() => {
+              select(null);
+              pattern.current?.focus();
+            }}
+          >
+            <Icon name="plus" />
+            <span>{t("新建规则", "New rule")}</span>
+          </button>
+        </div>
+
+        {state.rules.length ? (
+          <div className="editorial-list">
+            {state.rules.map((rule, i) => (
+              <div
+                key={`${rule.kind}-${rule.pattern}-${i}`}
+                className={"editorial-row rule-row" + (i === index ? " is-selected" : "")}
+                data-hue={rule.category}
+                onClick={() => select(i)}
+              >
+                <span className="rule-position">{String(i + 1).padStart(2, "0")}</span>
+                <span className="tag-muted">{kindTitle[rule.kind]}</span>
+                <code className="rule-pattern">{rule.pattern}</code>
+                <span className="rule-target">
+                  <Icon name={rule.category} />
+                  <span>{categoryTitle[rule.category]}</span>
+                </span>
+                <div className="actions" onClick={e => e.stopPropagation()}>
+                  <ToolButton
+                    icon="up"
+                    label={t("上移", "Move up")}
+                    disabled={i === 0}
+                    onClick={() => move(i, false)}
+                  />
+                  <ToolButton
+                    icon="lower"
+                    label={t("下移", "Move down")}
+                    disabled={i >= state.rules.length - 1}
+                    onClick={() => move(i, true)}
+                  />
+                  <ToolButton
+                    icon="remove"
+                    className="subtle-danger"
+                    label={t("删除规则", "Delete rule")}
+                    onClick={() => remove(i)}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="empty-inline">
+            {t("尚未添加自定义规则，目前全部按内置分类规则自动归档。", "No custom rules yet. Built-in classification rules handle everything automatically.")}
+          </p>
+        )}
+      </section>
+
+      <section className="section-block">
+        <div className="section-head">
+          <div className="section-heading">
+            <h2>{index == null ? t("新建规则", "New rule") : t(`编辑第 ${index + 1} 条规则`, `Edit rule #${index + 1}`)}</h2>
+          </div>
+          {index != null && (
+            <button type="button" className="ghost-btn" onClick={() => select(null)}>
+              {t("切换到新建", "Switch to new")}
+            </button>
+          )}
+        </div>
+
+        <form
+          className="rule-form"
+          onSubmit={e => {
+            e.preventDefault();
+            if (draft.pattern.trim()) save(false);
           }}
         >
-          <Icon name="plus" />
-          <span>{t("新建规则", "New rule")}</span>
-        </button>
-      </div>
-
-      {state.rules.length ? (
-        <div className="sheet list-card">
-          {state.rules.map((rule, i) => (
-            <div
-              key={`${rule.kind}-${rule.pattern}-${i}`}
-              className={"bar-row rule-row" + (i === index ? " is-selected" : "")}
-              data-hue={rule.category}
-              onClick={() => select(i)}
+          <div className="rule-fields">
+            <div className="field">
+              <label htmlFor="kind">{t("匹配方式", "Match by")}</label>
+              <Choice
+                id="kind"
+                label={t("匹配方式", "Match by")}
+                value={draft.kind}
+                options={kinds}
+                onChange={kind => change({ kind })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="pattern">{t("匹配值", "Match value")}</label>
+              <input
+                id="pattern"
+                ref={pattern}
+                value={draft.pattern}
+                onChange={e => change({ pattern: e.target.value })}
+                placeholder={{ extension: ".drawio", name: "README.md", application: "Code.exe" }[draft.kind]}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="target">{t("目标分类", "Target category")}</label>
+              <Choice
+                id="target"
+                label={t("目标分类", "Target category")}
+                value={draft.category}
+                options={categories}
+                onChange={category => change({ category })}
+              />
+            </div>
+          </div>
+          <div className="actions wrap rule-actions">
+            <button type="button" disabled={!draft.pattern.trim()} onClick={showPreview}>
+              {t("预览桌面变化", "Preview changes")}
+            </button>
+            <button disabled={!draft.pattern.trim()}>
+              {t("保存规则", "Save rule")}
+            </button>
+            <button
+              className="primary"
+              type="button"
+              disabled={!draft.pattern.trim()}
+              onClick={() => save(true)}
             >
-              <span className="rule-position">{i + 1}</span>
-              <span className="tag-muted">{kindTitle[rule.kind]}</span>
-              <code className="rule-pattern">{rule.pattern}</code>
-              <span className="rule-target">
-                <Icon name={rule.category} />
-                <span>{categoryTitle[rule.category]}</span>
-              </span>
-              <div className="actions" onClick={e => e.stopPropagation()}>
-                <ToolButton
-                  icon="up"
-                  label={t("上移", "Move up")}
-                  disabled={i === 0}
-                  onClick={() => move(i, false)}
-                />
-                <ToolButton
-                  icon="lower"
-                  label={t("下移", "Move down")}
-                  disabled={i >= state.rules.length - 1}
-                  onClick={() => move(i, true)}
-                />
-                <ToolButton
-                  icon="remove"
-                  className="subtle-danger"
-                  label={t("删除规则", "Delete rule")}
-                  onClick={() => remove(i)}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="empty">
-          {t("尚未添加自定义规则，目前全部按内置分类规则自动归档。", "No custom rules yet. Built-in classification rules handle everything automatically.")}
-        </p>
-      )}
+              {t("保存并立即整理", "Save & organize")}
+            </button>
+          </div>
+        </form>
+      </section>
 
-      <div className="section-title">
-        <h2>{index == null ? t("新建规则", "New rule") : t(`编辑第 ${index + 1} 条规则`, `Edit rule #${index + 1}`)}</h2>
-        {index != null && (
-          <button type="button" className="ghost-btn" onClick={() => select(null)}>
-            {t("切换到新建", "Switch to new")}
-          </button>
-        )}
-      </div>
-
-      <form
-        className="rule-form"
-        onSubmit={e => {
-          e.preventDefault();
-          if (draft.pattern.trim()) save(false);
-        }}
-      >
-        <div className="rule-fields">
-          <div className="field">
-            <label htmlFor="kind">{t("匹配方式", "Match by")}</label>
-            <Choice
-              id="kind"
-              label={t("匹配方式", "Match by")}
-              value={draft.kind}
-              options={kinds}
-              onChange={kind => change({ kind })}
-            />
+      <section className="section-block">
+        <div className="section-head">
+          <div className="section-heading">
+            <h2>{t("内置分类规则参考", "Built-in rules reference")}</h2>
           </div>
-          <div className="field">
-            <label htmlFor="pattern">{t("匹配值", "Match value")}</label>
-            <input
-              id="pattern"
-              ref={pattern}
-              value={draft.pattern}
-              onChange={e => change({ pattern: e.target.value })}
-              placeholder={{ extension: ".drawio", name: "README.md", application: "Code.exe" }[draft.kind]}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="target">{t("目标分类", "Target category")}</label>
-            <Choice
-              id="target"
-              label={t("目标分类", "Target category")}
-              value={draft.category}
-              options={categories}
-              onChange={category => change({ category })}
-            />
-          </div>
-        </div>
-        <div className="actions wrap rule-actions">
-          <button type="button" disabled={!draft.pattern.trim()} onClick={showPreview}>
-            {t("预览桌面变化", "Preview changes")}
-          </button>
-          <button disabled={!draft.pattern.trim()}>
-            {t("保存规则", "Save rule")}
-          </button>
           <button
-            className="primary"
             type="button"
-            disabled={!draft.pattern.trim()}
-            onClick={() => save(true)}
+            className="ghost-btn"
+            aria-expanded={showBuiltins}
+            onClick={() => setShowBuiltins(v => !v)}
           >
-            {t("保存并立即整理", "Save & organize")}
+            <span>{showBuiltins ? t("收起", "Hide") : t("展开参考", "Show reference")}</span>
+            <Icon name={showBuiltins ? "up" : "down"} />
           </button>
         </div>
-      </form>
-
-      <div className="section-title">
-        <h2>{t("内置分类规则参考", "Built-in rules reference")}</h2>
-        <button
-          type="button"
-          className="ghost-btn"
-          aria-expanded={showBuiltins}
-          onClick={() => setShowBuiltins(v => !v)}
-        >
-          <span>{showBuiltins ? t("收起", "Hide") : t("查看内置规则", "Show built-in rules")}</span>
-          <Icon name={showBuiltins ? "up" : "down"} />
-        </button>
-      </div>
-      {showBuiltins && (
-        <section className="sheet builtin-grid">
-          {builtinSummary.map(row => (
-            <div className="builtin-row" key={row.key} data-hue={row.key}>
-              <span className="builtin-name">
-                <Icon name={row.key} />
-                <span>{t(row.zh, row.en)}</span>
-              </span>
-              <small>{row.examples}</small>
-            </div>
-          ))}
-        </section>
-      )}
+        {showBuiltins && (
+          <div className="builtin-grid">
+            {builtinSummary.map(row => (
+              <div className="builtin-row" key={row.key} data-hue={row.key}>
+                <span className="builtin-name">
+                  <Icon name={row.key} />
+                  <span>{t(row.zh, row.en)}</span>
+                </span>
+                <small>{row.examples}</small>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       <dialog ref={preview} aria-labelledby="preview-title">
         <h2 id="preview-title">{t("预览变化", "Preview changes")}</h2>
