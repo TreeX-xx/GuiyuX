@@ -42,7 +42,8 @@
 [data-hue=other] { --hue: #8a8d96; }
 
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--canvas); color: var(--ink); -webkit-font-smoothing: antialiased; }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+body { background: var(--canvas); color: var(--ink); -webkit-font-smoothing: antialiased; }
 button, input { font: inherit; color: inherit; }
 
 button,
@@ -128,7 +129,8 @@ input::placeholder { color: var(--faint); }
 .layout {
   display: grid;
   grid-template-columns: clamp(192px, 21vw, 224px) minmax(0, 1fr);
-  height: 100vh;
+  height: 100%;
+  overflow: hidden;
 }
 
 aside {
@@ -264,8 +266,27 @@ main {
 
 .page-content {
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 8px clamp(28px, 5.5vw, 60px) 52px;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+.page-content::-webkit-scrollbar,
+nav::-webkit-scrollbar {
+  width: 6px;
+}
+.page-content::-webkit-scrollbar-track,
+nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+.page-content::-webkit-scrollbar-thumb,
+nav::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+.page-content::-webkit-scrollbar-thumb:hover,
+nav::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.26);
 }
 .content-column {
   max-width: 820px;
@@ -523,10 +544,19 @@ small { font-size: 12px; }
 .editorial-list > * + * {
   border-top: 1px solid var(--line);
 }
-.browser-scroll {
-  max-height: 320px;
-  overflow-y: auto;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+.show-more-btn {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 34px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.show-more-btn:hover:enabled {
+  background: var(--hover);
+  color: var(--ink);
 }
 
 .editorial-row {

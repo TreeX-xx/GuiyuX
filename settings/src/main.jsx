@@ -82,7 +82,13 @@ function Collection({ state, run }) {
   const t = useText();
   const [selectedKey, setSelectedKey] = useState("all");
   const [showEmpty, setShowEmpty] = useState(false);
+  const [showAllItems, setShowAllItems] = useState(false);
   const [filter, setFilter] = useState("");
+
+  function selectCategory(nextKey) {
+    setSelectedKey(nextKey);
+    setShowAllItems(false);
+  }
 
   const items = state.items ?? [];
   const totalItems = items.length;
@@ -114,6 +120,11 @@ function Collection({ state, run }) {
       return !q || it.name.toLowerCase().includes(q) || it.path.toLowerCase().includes(q);
     });
   }, [items, selectedGroup, filter]);
+
+  const displayedItems = useMemo(() => {
+    if (showAllItems || filter.trim()) return visibleItems;
+    return visibleItems.slice(0, 12);
+  }, [visibleItems, showAllItems, filter]);
 
   const groupOptions = useMemo(
     () => state.groups.map(g => [JSON.stringify(g.key), g.name]),
@@ -153,7 +164,7 @@ function Collection({ state, run }) {
           type="button"
           className="filter-pill"
           aria-pressed={selectedKey === "all"}
-          onClick={() => setSelectedKey("all")}
+          onClick={() => selectCategory("all")}
         >
           <span>{t("全部", "All")}</span>
         </button>
@@ -168,7 +179,7 @@ function Collection({ state, run }) {
               data-hue={groupHue(key)}
               data-empty={count === 0 ? "true" : undefined}
               aria-pressed={active}
-              onClick={() => setSelectedKey(active ? "all" : id)}
+              onClick={() => selectCategory(active ? "all" : id)}
             >
               <Icon name={groupIconName(key)} />
               <span>{name}</span>
@@ -256,7 +267,7 @@ function Collection({ state, run }) {
                 className="legend-item"
                 data-hue={groupHue(seg.key)}
                 aria-pressed={selectedKey === seg.id}
-                onClick={() => setSelectedKey(selectedKey === seg.id ? "all" : seg.id)}
+                onClick={() => selectCategory(selectedKey === seg.id ? "all" : seg.id)}
               >
                 <i className="legend-swatch" aria-hidden="true" />
                 <span className="legend-name">{seg.name}</span>
@@ -298,34 +309,47 @@ function Collection({ state, run }) {
         </div>
 
         {visibleItems.length ? (
-          <div className="editorial-list browser-scroll">
-            {visibleItems.map(item => (
-              <div className="editorial-row" key={item.path}>
-                <span className="row-glyph">
-                  <Icon name={item.directory ? "directory" : "file"} />
-                </span>
-                <div className="row-copy">
-                  <span className="row-primary">{item.name}</span>
-                  <small className="row-sub" title={item.path}>{item.path}</small>
+          <>
+            <div className="editorial-list">
+              {displayedItems.map(item => (
+                <div className="editorial-row" key={item.path}>
+                  <span className="row-glyph">
+                    <Icon name={item.directory ? "directory" : "file"} />
+                  </span>
+                  <div className="row-copy">
+                    <span className="row-primary">{item.name}</span>
+                    <small className="row-sub" title={item.path}>{item.path}</small>
+                  </div>
+                  <div className="actions">
+                    <Choice
+                      id={`move-${item.path}`}
+                      label={t("移至分类", "Move to group")}
+                      value={JSON.stringify(item.group)}
+                      options={groupOptions}
+                      onChange={next => run({ type: "moveItem", path: item.path, group: JSON.parse(next) }, t("已移动条目", "Item moved"))}
+                    />
+                    <ToolButton
+                      icon="remove"
+                      className="subtle-danger"
+                      label={t("从收纳中移除", "Remove from collection")}
+                      onClick={() => run({ type: "removeItem", path: item.path }, t("已从收纳移除", "Removed from collection"))}
+                    />
+                  </div>
                 </div>
-                <div className="actions">
-                  <Choice
-                    id={`move-${item.path}`}
-                    label={t("移至分类", "Move to group")}
-                    value={JSON.stringify(item.group)}
-                    options={groupOptions}
-                    onChange={next => run({ type: "moveItem", path: item.path, group: JSON.parse(next) }, t("已移动条目", "Item moved"))}
-                  />
-                  <ToolButton
-                    icon="remove"
-                    className="subtle-danger"
-                    label={t("从收纳中移除", "Remove from collection")}
-                    onClick={() => run({ type: "removeItem", path: item.path }, t("已从收纳移除", "Removed from collection"))}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            {!filter.trim() && visibleItems.length > 12 && (
+              <button
+                type="button"
+                className="show-more-btn"
+                onClick={() => setShowAllItems(v => !v)}
+              >
+                {showAllItems
+                  ? t("收起部分条目", "Show fewer items")
+                  : t(`展开其余 ${visibleItems.length - 12} 项（共 ${visibleItems.length} 项）`, `Show remaining ${visibleItems.length - 12} items (${visibleItems.length} total)`)}
+              </button>
+            )}
+          </>
         ) : (
           <p className="empty-inline">
             {filter.trim()
