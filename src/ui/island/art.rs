@@ -269,14 +269,25 @@ fn mark(dc: HDC, symbol: Symbol, cx: f32, cy: f32, size: f32) {
             }
             Symbol::Prev => line(&[(15, 6), (9, 12), (15, 18)]),
             Symbol::Next => line(&[(9, 6), (15, 12), (9, 18)]),
-            // Gear icon for explicit Settings shortcut (distinct from Utilities sliders).
+            // 6-tooth continuous cog silhouette + center bore (unmistakable Settings gear).
             Symbol::Settings => {
-                rect(9., 9., 15., 15., 6.);
-                rect(5., 5., 19., 19., 14.);
-                line(&[(12, 2), (12, 5)]);
-                line(&[(12, 19), (12, 22)]);
-                line(&[(2, 12), (5, 12)]);
-                line(&[(19, 12), (22, 12)]);
+                rect(8.9, 8.9, 15.1, 15.1, 6.2);
+                let mut pts = Vec::with_capacity(31);
+                for k in 0..6 {
+                    let base = -90.0_f32 + k as f32 * 60.0;
+                    for (offset, radius) in [
+                        (-20.0_f32, 6.7_f32),
+                        (-11.0, 9.7),
+                        (11.0, 9.7),
+                        (20.0, 6.7),
+                        (30.0, 6.5),
+                    ] {
+                        let rad = (base + offset).to_radians();
+                        pts.push(point(12.0 + rad.cos() * radius, 12.0 + rad.sin() * radius));
+                    }
+                }
+                pts.push(pts[0]);
+                Polyline(dc, pts.as_ptr(), pts.len() as i32);
             }
             Symbol::Search => {
                 rect(4., 4., 16., 16., 12.);
@@ -416,11 +427,16 @@ pub(super) fn draw(
         symbol,
         Symbol::Collapse(_) | Symbol::Back | Symbol::Prev | Symbol::Next | Symbol::Settings
     );
+    let base_size = match symbol {
+        Symbol::Settings => 18.0_f32,
+        Symbol::Collapse(_) | Symbol::Back | Symbol::Prev | Symbol::Next => 16.0_f32,
+        _ => 22.0_f32,
+    };
     Glyph {
         symbol,
         w,
         h,
-        size: (if subtle { 16.0_f32 } else { 22.0_f32 }).min((w.min(h) - 4) as f32),
+        size: base_size.min((w.min(h) - 4) as f32),
         offset_y: if pressed { 1 } else { 0 },
         color: mix(if subtle { MUTED } else { SILVER }, WHITE, active),
     }
@@ -476,17 +492,6 @@ pub(super) fn tile_background(
             shade,
             panel,
         );
-        // Active category keeps a short centered pill indicator (Dock style).
-        if selected && w > 18. {
-            let pill_w = 14.0_f32.min(w - 8.0);
-            plate(
-                dc,
-                [(w - pill_w) / 2.0, h - 3.5, pill_w, 2.5],
-                1.25,
-                accent,
-                panel,
-            );
-        }
     });
 }
 
@@ -721,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    fn the_open_category_keeps_a_selection_plate_and_centered_pill() {
+    fn the_open_category_keeps_a_selection_plate_without_underline() {
         const W: usize = 64;
         const H: usize = 50;
         let rect = area(0, 0, W as i32, H as i32);
@@ -738,9 +743,9 @@ mod tests {
         let idle = render(false);
         assert_eq!(at(&idle, W / 2, H / 2), BG);
         let open = render(true);
-        assert_eq!(at(&open, W / 2, H / 2), mix(BG, accent, 0.16));
-        assert_eq!(at(&open, W / 2, H - 3), accent);
-        // Pill is centered rather than full width.
-        assert_eq!(at(&open, 8, H - 3), mix(BG, accent, 0.16));
+        let plate = mix(BG, accent, 0.16);
+        assert_eq!(at(&open, W / 2, H / 2), plate);
+        assert_eq!(at(&open, W / 2, H - 3), plate);
+        assert_eq!(at(&open, 8, H - 3), plate);
     }
 }
