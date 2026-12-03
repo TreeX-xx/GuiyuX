@@ -186,3 +186,14 @@ fn shell_icon_colors_and_alpha_survive_the_glass_on_a_real_tile() {
     }
     reset();
 }
+
+#[test]
+fn png_rgba_encoder_produces_valid_png_and_base64() {
+    let png = encode_png_rgba(2, &[0xff112233, 0x80402010, 0x00000000, 0xffffffff]);
+    assert_eq!(&png[0..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
+    assert_eq!(&png[12..16], b"IHDR");
+    assert!(png.windows(4).any(|w| w == b"IDAT"));
+    assert_eq!(&png[png.len() - 8..png.len() - 4], b"IEND");
+    let b64 = base64_encode(&png);
+    assert!(b64.starts_with("iVBORw0KGgo"));
+}

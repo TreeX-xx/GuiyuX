@@ -273,5 +273,131 @@ pub(super) fn draw(dc: HDC, path: &Path, rect: RECT, lift_y: f32) -> bool {
     })
 }
 
+pub(crate) fn png_data_uri(path: &Path) -> Option<String> {
+    let cached = LOADER.with_borrow(|slot| {
+        slot.as_ref()
+            .and_then(|loader| loader.icons.iter().find(|(key, _)| key == path))
+            .and_then(|(_, icon)| icon.as_ref())
+            .map(|icon| encode_png_rgba(icon.pixels.side as u32, &icon.pixels.bgra))
+    });
+    let png = match cached {
+        Some(bytes) => bytes,
+        None => {
+            let pixels = Pixels::load(path)?;
+            encode_png_rgba(pixels.side as u32, &pixels.bgra)
+        }
+    };
+    Some(format!("data:image/png;base64,{}", base64_encode(&png)))
+}
+
+fn encode_png_rgba(side: u32, bgra: &[u32]) -> Vec<u8> {
+    let s = side as usize;
+    let mut raw = Vec::with_capacity(s * (1 + s * 4));
+    for row in bgra.chunks_exact(s) {
+        raw.push(0); // filter type: None
+        for &px in row {
+            let a = (px >> 24) & 0xff;
+            if a == 0 {
+                raw.extend_from_slice(&[0, 0, 0, 0]);
+            } else if a == 255 {
+                raw.extend_from_slice(&[
+                    ((px >> 16) & 0xff) as u8,
+                    ((px >> 8) & 0xff) as u8,
+                    (px & 0xff) as u8,
+                    255,
+                ]);
+            } else {
+                let unpremul = |c: u32| ((c * 255 + a / 2) / a).min(255) as u8;
+                raw.extend_from_slice(&[
+                    unpremul((px >> 16) & 0xff),
+                    unpremul((px >> 8) & 0xff),
+                    unpremul(px & 0xff),
+                    a as u8,
+                ]);
+            }
+        }
+    }
+    let mut zlib = Vec::with_capacity(raw.len() + 32);
+    zlib.extend_from_slice(&[0x78, 0x01]);
+    let chunks = raw.chunks(65535);
+    let total = chunks.len();
+    for (idx, chunk) in chunks.enumerate() {
+        zlib.push(u8::from(idx + 1 == total));
+        let len = chunk.len() as u16;
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(chunk);
+    }
+    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+
+    let mut out = Vec::with_capacity(zlib.len() + 64);
+    out.extend_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
+    let mut ihdr = [0u8; 13];
+    ihdr[0..4].copy_from_slice(&side.to_be_bytes());
+    ihdr[4..8].copy_from_slice(&side.to_be_bytes());
+    ihdr[8] = 8; // 8-bit depth
+    ihdr[9] = 6; // RGBA
+    push_png_chunk(&mut out, *b"IHDR", &ihdr);
+    push_png_chunk(&mut out, *b"IDAT", &zlib);
+    push_png_chunk(&mut out, *b"IEND", &[]);
+    out
+}
+
+fn push_png_chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(&kind);
+    out.extend_from_slice(data);
+    let crc = crc32(&kind, data);
+    out.extend_from_slice(&crc.to_be_bytes());
+}
+
+fn crc32(kind: &[u8; 4], data: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffffu32;
+    for &b in kind.iter().chain(data.iter()) {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+fn adler32(data: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in data {
+        a = (a + u32::from(byte)) % 65521;
+        b = (b + a) % 65521;
+    }
+    (b << 16) | a
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 { u32::from(chunk[1]) } else { 0 };
+        let b2 = if chunk.len() > 2 { u32::from(chunk[2]) } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests;

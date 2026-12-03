@@ -21,7 +21,7 @@ mod autohide;
 mod backdrop;
 mod capsule;
 mod drag;
-mod item_icon;
+pub(super) mod item_icon;
 mod layout;
 mod nav;
 use crate::collection::{self, Group, Placement, Shortcut};

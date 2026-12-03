@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -78,16 +78,42 @@ function WindowControls({ windowHandle, failed }) {
   );
 }
 
+const PAGE_SIZE = 10;
+
+function displayTitle(item) {
+  if (item.directory) return item.name;
+  return item.name.replace(/\.(lnk|url)$/i, "") || item.name;
+}
+
+function parentFolderName(path) {
+  const parts = String(path).replace(/[\\/]+$/, "").split(/[\\/]/);
+  return parts.length >= 2 ? parts[parts.length - 2] : path;
+}
+
+function pageButtons(current, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i);
+  const pages = [0];
+  const start = Math.max(1, current - 1);
+  const end = Math.min(total - 2, current + 1);
+  if (start > 1) pages.push("…");
+  for (let i = start; i <= end; i++) pages.push(i);
+  if (end < total - 2) pages.push("…");
+  pages.push(total - 1);
+  return pages;
+}
+
 function Collection({ state, run }) {
   const t = useText();
   const [selectedKey, setSelectedKey] = useState("all");
   const [showEmpty, setShowEmpty] = useState(false);
-  const [showAllItems, setShowAllItems] = useState(false);
+  const [pageIndex, setPageIndex] = useState(0);
   const [filter, setFilter] = useState("");
+  const [iconMap, setIconMap] = useState({});
+  const requestedPaths = useRef(new Set());
 
   function selectCategory(nextKey) {
     setSelectedKey(nextKey);
-    setShowAllItems(false);
+    setPageIndex(0);
   }
 
   const items = state.items ?? [];
@@ -101,9 +127,14 @@ function Collection({ state, run }) {
   const customFolders = state.groups.filter(g => g.key.folder != null).length;
   const pinnedOnBar = Math.min(state.bar.filter(r => r.pinned).length, state.barCapacity);
 
+  const groupMap = useMemo(
+    () => new Map(state.groups.map(g => [JSON.stringify(g.key), g])),
+    [state.groups]
+  );
+
   const selectedGroup = useMemo(
-    () => (selectedKey === "all" ? null : state.groups.find(g => JSON.stringify(g.key) === selectedKey) ?? null),
-    [state.groups, selectedKey]
+    () => (selectedKey === "all" ? null : groupMap.get(selectedKey) ?? null),
+    [groupMap, selectedKey]
   );
 
   const pillGroups = useMemo(
@@ -121,10 +152,33 @@ function Collection({ state, run }) {
     });
   }, [items, selectedGroup, filter]);
 
+  const totalPages = Math.max(1, Math.ceil(visibleItems.length / PAGE_SIZE));
+  const safePage = Math.min(pageIndex, totalPages - 1);
+
   const displayedItems = useMemo(() => {
-    if (showAllItems || filter.trim()) return visibleItems;
-    return visibleItems.slice(0, 12);
-  }, [visibleItems, showAllItems, filter]);
+    const start = safePage * PAGE_SIZE;
+    return visibleItems.slice(start, start + PAGE_SIZE);
+  }, [visibleItems, safePage]);
+
+  // Lazily fetch real Windows Shell icons for only the currently visible page.
+  useEffect(() => {
+    const missing = displayedItems
+      .map(it => it.path)
+      .filter(p => !requestedPaths.current.has(p));
+    if (!missing.length) return;
+    missing.forEach(p => requestedPaths.current.add(p));
+    let cancelled = false;
+    request({ type: "itemIcons", paths: missing })
+      .then(res => {
+        if (!cancelled && res?.icons && Object.keys(res.icons).length) {
+          setIconMap(prev => ({ ...prev, ...res.icons }));
+        }
+      })
+      .catch(() => {
+        missing.forEach(p => requestedPaths.current.delete(p));
+      });
+    return () => { cancelled = true; };
+  }, [displayedItems]);
 
   const groupOptions = useMemo(
     () => state.groups.map(g => [JSON.stringify(g.key), g.name]),
@@ -156,50 +210,6 @@ function Collection({ state, run }) {
           <span>{t("快捷栏", "Main bar")} <strong>{pinnedOnBar}/{state.barCapacity}</strong></span>
           <span>{t("活跃分类", "Active groups")} <strong>{activeGroups}</strong></span>
         </div>
-      </div>
-
-      {/* Horizontal category filter pills */}
-      <div className="filter-pills" role="group" aria-label={t("按分类筛选", "Filter by category")}>
-        <button
-          type="button"
-          className="filter-pill"
-          aria-pressed={selectedKey === "all"}
-          onClick={() => selectCategory("all")}
-        >
-          <span>{t("全部", "All")}</span>
-        </button>
-        {pillGroups.map(({ key, name, count }) => {
-          const id = JSON.stringify(key);
-          const active = selectedKey === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              className="filter-pill"
-              data-hue={groupHue(key)}
-              data-empty={count === 0 ? "true" : undefined}
-              aria-pressed={active}
-              onClick={() => selectCategory(active ? "all" : id)}
-            >
-              <Icon name={groupIconName(key)} />
-              <span>{name}</span>
-              <span className="pill-num">{count}</span>
-            </button>
-          );
-        })}
-        {emptyCount > 0 && (
-          <button
-            type="button"
-            className="filter-pill subtle-toggle"
-            onClick={() => setShowEmpty(v => !v)}
-          >
-            <span>
-              {showEmpty
-                ? t("隐藏空分类", "Hide empty")
-                : t(`+${emptyCount} 空分类`, `+${emptyCount} empty`)}
-            </span>
-          </button>
-        )}
       </div>
 
       {/* Borderless editorial KPI metrics row */}
@@ -278,10 +288,15 @@ function Collection({ state, run }) {
         )}
       </div>
 
-      {/* Item browser directly on canvas */}
+      {/* Fast category switcher + visual 2-column paginated item browser */}
       <section className="section-block" aria-label={t("收纳条目列表", "Collected items")}>
         <div className="section-head">
-          <div className="section-heading">
+          <div className="section-heading" data-hue={selectedGroup ? groupHue(selectedGroup.key) : undefined}>
+            {selectedGroup && (
+              <span className="section-heading-icon">
+                <Icon name={groupIconName(selectedGroup.key)} />
+              </span>
+            )}
             <h2>{selectedGroup ? selectedGroup.name : t("全部收藏", "All collected items")}</h2>
             <span className="heading-meta">{visibleItems.length} {t("项", "items")}</span>
           </div>
@@ -290,7 +305,10 @@ function Collection({ state, run }) {
               <Icon name="search" />
               <input
                 value={filter}
-                onChange={e => setFilter(e.target.value)}
+                onChange={e => {
+                  setFilter(e.target.value);
+                  setPageIndex(0);
+                }}
                 placeholder={t("筛选文件名或路径…", "Filter by name or path…")}
                 aria-label={t("筛选收纳条目", "Filter collected items")}
               />
@@ -308,46 +326,149 @@ function Collection({ state, run }) {
           </div>
         </div>
 
+        {/* Quick category pills right above the grid */}
+        <div className="filter-pills quick-categories" role="group" aria-label={t("按分类快速切换", "Quick category switch")}>
+          <button
+            type="button"
+            className="filter-pill"
+            aria-pressed={selectedKey === "all"}
+            onClick={() => selectCategory("all")}
+          >
+            <span>{t("全部", "All")}</span>
+            <span className="pill-num">{totalItems}</span>
+          </button>
+          {pillGroups.map(({ key, name, count }) => {
+            const id = JSON.stringify(key);
+            const active = selectedKey === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                className="filter-pill"
+                data-hue={groupHue(key)}
+                data-empty={count === 0 ? "true" : undefined}
+                aria-pressed={active}
+                onClick={() => selectCategory(active ? "all" : id)}
+              >
+                <Icon name={groupIconName(key)} />
+                <span>{name}</span>
+                <span className="pill-num">{count}</span>
+              </button>
+            );
+          })}
+          {emptyCount > 0 && (
+            <button
+              type="button"
+              className="filter-pill subtle-toggle"
+              onClick={() => setShowEmpty(v => !v)}
+            >
+              <span>
+                {showEmpty
+                  ? t("隐藏空分类", "Hide empty")
+                  : t(`+${emptyCount} 空分类`, `+${emptyCount} empty`)}
+              </span>
+            </button>
+          )}
+        </div>
+
         {visibleItems.length ? (
           <>
-            <div className="editorial-list">
-              {displayedItems.map(item => (
-                <div className="editorial-row" key={item.path}>
-                  <span className="row-glyph">
-                    <Icon name={item.directory ? "directory" : "file"} />
-                  </span>
-                  <div className="row-copy">
-                    <span className="row-primary">{item.name}</span>
-                    <small className="row-sub" title={item.path}>{item.path}</small>
+            <div className="collection-grid">
+              {displayedItems.map(item => {
+                const gKeyStr = JSON.stringify(item.group);
+                const grp = groupMap.get(gKeyStr);
+                const hue = groupHue(item.group);
+                const nativeIcon = iconMap[item.path];
+                return (
+                  <div className="item-tile" key={item.path} data-hue={hue}>
+                    <div className={"item-icon-box" + (nativeIcon ? " has-native" : "")}>
+                      {nativeIcon ? (
+                        <img className="item-native-icon" src={nativeIcon} alt="" draggable="false" />
+                      ) : (
+                        <Icon name={item.directory ? "directory" : groupIconName(item.group)} />
+                      )}
+                    </div>
+                    <div className="item-meta">
+                      <span className="item-name" title={item.path}>{displayTitle(item)}</span>
+                      <div className="item-subline">
+                        {!selectedGroup && grp && (
+                          <button
+                            type="button"
+                            className="item-cat-tag"
+                            title={t(`仅查看「${grp.name}」`, `Filter by ${grp.name}`)}
+                            onClick={() => selectCategory(gKeyStr)}
+                          >
+                            <i aria-hidden="true" />
+                            <span>{grp.name}</span>
+                          </button>
+                        )}
+                        <small className="item-parent" title={item.path}>{parentFolderName(item.path)}</small>
+                      </div>
+                    </div>
+                    <div className="item-actions">
+                      <Choice
+                        id={`move-${item.path}`}
+                        label={t("移至分类", "Move to group")}
+                        value={gKeyStr}
+                        options={groupOptions}
+                        onChange={next => run({ type: "moveItem", path: item.path, group: JSON.parse(next) }, t("已移动条目", "Item moved"))}
+                      />
+                      <ToolButton
+                        icon="remove"
+                        className="subtle-danger"
+                        label={t("从收纳中移除", "Remove from collection")}
+                        onClick={() => run({ type: "removeItem", path: item.path }, t("已从收纳移除", "Removed from collection"))}
+                      />
+                    </div>
                   </div>
-                  <div className="actions">
-                    <Choice
-                      id={`move-${item.path}`}
-                      label={t("移至分类", "Move to group")}
-                      value={JSON.stringify(item.group)}
-                      options={groupOptions}
-                      onChange={next => run({ type: "moveItem", path: item.path, group: JSON.parse(next) }, t("已移动条目", "Item moved"))}
-                    />
-                    <ToolButton
-                      icon="remove"
-                      className="subtle-danger"
-                      label={t("从收纳中移除", "Remove from collection")}
-                      onClick={() => run({ type: "removeItem", path: item.path }, t("已从收纳移除", "Removed from collection"))}
-                    />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
-            {!filter.trim() && visibleItems.length > 12 && (
-              <button
-                type="button"
-                className="show-more-btn"
-                onClick={() => setShowAllItems(v => !v)}
-              >
-                {showAllItems
-                  ? t("收起部分条目", "Show fewer items")
-                  : t(`展开其余 ${visibleItems.length - 12} 项（共 ${visibleItems.length} 项）`, `Show remaining ${visibleItems.length - 12} items (${visibleItems.length} total)`)}
-              </button>
+
+            {totalPages > 1 && (
+              <div className="pager" role="navigation" aria-label={t("分页导航", "Pagination")}>
+                <span className="pager-info">
+                  {t(
+                    `第 ${safePage + 1} / ${totalPages} 页 · 共 ${visibleItems.length} 项`,
+                    `Page ${safePage + 1} of ${totalPages} · ${visibleItems.length} items`
+                  )}
+                </span>
+                <div className="pager-controls">
+                  <button
+                    type="button"
+                    className="pager-btn"
+                    disabled={safePage === 0}
+                    aria-label={t("上一页", "Previous page")}
+                    onClick={() => setPageIndex(Math.max(0, safePage - 1))}
+                  >
+                    <Icon name="left" />
+                  </button>
+                  {pageButtons(safePage, totalPages).map((entry, idx) =>
+                    entry === "…" ? (
+                      <span className="pager-ellipsis" key={`e-${idx}`}>…</span>
+                    ) : (
+                      <button
+                        key={entry}
+                        type="button"
+                        className="pager-btn"
+                        aria-current={entry === safePage ? "page" : undefined}
+                        onClick={() => setPageIndex(entry)}
+                      >
+                        {entry + 1}
+                      </button>
+                    )
+                  )}
+                  <button
+                    type="button"
+                    className="pager-btn"
+                    disabled={safePage + 1 >= totalPages}
+                    aria-label={t("下一页", "Next page")}
+                    onClick={() => setPageIndex(Math.min(totalPages - 1, safePage + 1))}
+                  >
+                    <Icon name="right" />
+                  </button>
+                </div>
+              </div>
             )}
           </>
         ) : (

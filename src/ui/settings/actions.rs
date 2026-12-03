@@ -5,13 +5,20 @@ use crate::{
     language::Language,
     startup,
 };
-use std::path::PathBuf;
+use std::{cell::RefCell, collections::HashMap, path::PathBuf};
+
+thread_local! {
+    static SETTINGS_ICONS: RefCell<HashMap<PathBuf, Option<String>>> = RefCell::new(HashMap::new());
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Action {
     Initial,
     Snapshot,
+    ItemIcons {
+        paths: Vec<PathBuf>,
+    },
     DockEdge {
         edge: DockEdge,
     },
@@ -239,6 +246,24 @@ pub(super) fn execute(value: Value) -> io::Result<Value> {
     match action {
         Action::Initial | Action::Snapshot => {
             return Ok(json!({"state":snapshot(&collection::current()?, startup::enabled())}));
+        }
+        Action::ItemIcons { paths } => {
+            let mut icons = serde_json::Map::new();
+            SETTINGS_ICONS.with_borrow_mut(|cache| {
+                if cache.len() > 256 {
+                    cache.clear();
+                }
+                for path in paths.into_iter().take(24) {
+                    let uri = cache
+                        .entry(path.clone())
+                        .or_insert_with(|| island::item_icon::png_data_uri(&path))
+                        .clone();
+                    if let Some(uri) = uri {
+                        icons.insert(path.to_string_lossy().into_owned(), Value::String(uri));
+                    }
+                }
+            });
+            return Ok(json!({ "icons": icons }));
         }
         Action::Appearance { style, commit } => {
             apply_style(style, commit)?;

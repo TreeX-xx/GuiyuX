@@ -122,6 +122,7 @@ const glyphs = {
   collapseRight: <path d="M8 7.5 12.5 12 8 16.5M18 5v14" />,
 
   // Actions & chrome
+  left: <path d="M14.5 6.5 9 12l5.5 5.5" />,
   right: <path d="M9.5 6.5 15 12l-5.5 5.5" />,
   down: <path d="M6.5 9.5 12 15l5.5-5.5" />,
   up: <path d="M6.5 14.5 12 9l5.5 5.5" />,
