@@ -54,6 +54,17 @@ enum Action {
         key: Shortcut,
         down: bool,
     },
+    ReorderShortcut {
+        key: Shortcut,
+        to: usize,
+    },
+    RemoveItem {
+        path: PathBuf,
+    },
+    MoveItem {
+        path: PathBuf,
+        group: Group,
+    },
     PinPath {
         path: PathBuf,
         replace: Option<Shortcut>,
@@ -101,11 +112,24 @@ fn snapshot(s: &Settings, auto_start: bool) -> Value {
         };
         json!({"key": key, "title": s.title(key, lang), "pinned": i < s.bar.len(), "directory": directory})
     }).collect();
+    let items: Vec<_> = s
+        .items
+        .iter()
+        .map(|item| {
+            json!({
+                "path": item.path,
+                "name": collection::file_name(&item.path),
+                "group": item.group,
+                "directory": item.directory,
+                "manual": item.manual,
+            })
+        })
+        .collect();
     json!({
         "language":lang, "locale": if lang.is_chinese() {"zh-CN"} else {"en"},
         "systemLanguage": Language::System.native_name(), "appearance":s.appearance,
         "dock":s.dock, "autoSort":s.auto_sort, "autoStart":auto_start, "groups":groups, "bar":bar,
-        "barCapacity":collection::BAR_CAPACITY, "rules":s.rules
+        "barCapacity":collection::BAR_CAPACITY, "rules":s.rules, "items":items
     })
 }
 
@@ -282,6 +306,23 @@ pub(super) fn execute(value: Value) -> io::Result<Value> {
             if let Some(i) = s.bar.iter().position(|k| k == &key) {
                 let to = adjacent(i, s.bar.len(), down);
                 s.bar.swap(i, to);
+            }
+        })?,
+        Action::ReorderShortcut { key, to } => collection::update(|s| {
+            if let Some(from) = s.bar.iter().position(|k| k == &key) {
+                let item = s.bar.remove(from);
+                let target = to.min(s.bar.len());
+                s.bar.insert(target, item);
+            }
+        })?,
+        Action::RemoveItem { path } => collection::update(|s| {
+            s.items.retain(|i| i.path != path);
+            s.bar.retain(|k| k != &Shortcut::Item(path.clone()));
+        })?,
+        Action::MoveItem { path, group } => collection::update(|s| {
+            if let Some(item) = s.items.iter_mut().find(|i| i.path == path) {
+                item.group = group;
+                item.manual = true;
             }
         })?,
         Action::PinPath { path, replace } => {

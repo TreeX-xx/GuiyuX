@@ -27,12 +27,12 @@ pub(super) const LIGHT: Palette = Palette {
 };
 
 pub(super) const DARK: Palette = Palette {
-    face: rgb(0x27282c),
-    border: rgb(0x474749),
-    hover: rgb(0x353159),
-    divider: rgb(0x303033),
-    text: rgb(0xf4f4f4),
-    icon: rgb(0xd1d1d2),
+    face: rgb(0x222327),
+    border: rgb(0x3c3d45),
+    hover: rgb(0x343154),
+    divider: rgb(0x313239),
+    text: rgb(0xf2f3f5),
+    icon: rgb(0xc9cbd3),
     danger: rgb(0xff6553),
 };
 

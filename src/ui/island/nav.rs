@@ -1,3 +1,5 @@
+// Island navigation state, single-drawer stack, and live Type-to-Filter search.
+// See .agents/notes/ui-redesign.md.
 use super::*;
 use crate::collection::{self, Category, Group, OTHER, Shortcut};
 use crate::config::Settings;
@@ -8,6 +10,7 @@ pub(super) enum View {
     Home,
     More,
     Group(Group),
+    Search,
 }
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Action {
@@ -19,6 +22,10 @@ pub(super) struct Row {
     pub title: String,
     pub detail: String,
     pub symbol: art::Symbol,
+    pub accent: u32,
+    pub count: Option<usize>,
+    pub pinned_badge: bool,
+    pub empty: bool,
     pub action: Action,
 }
 
@@ -47,10 +54,11 @@ thread_local! {
     static DATA: RefCell<Settings> = RefCell::default();
     pub(super) static VIEW: Cell<View> = const { Cell::new(View::Home) };
     static PARENT: Cell<View> = const { Cell::new(View::Home) };
-    static BAR_DATA:RefCell<Vec<Row>>=const{RefCell::new(Vec::new())};
+    static BAR_DATA: RefCell<Vec<Row>> = const { RefCell::new(Vec::new()) };
     pub(super) static MORE_PAGE: Cell<usize> = const { Cell::new(0) };
     static MORE_DATA: RefCell<Vec<Row>> = const { RefCell::new(Vec::new()) };
     static ROW_DATA: RefCell<Vec<Row>> = const { RefCell::new(Vec::new()) };
+    static SEARCH_QUERY: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 pub(super) fn len() -> usize {
@@ -59,8 +67,11 @@ pub(super) fn len() -> usize {
 pub(super) fn row(index: usize) -> Option<Row> {
     ROW_DATA.with_borrow(|r| r.get(index).cloned())
 }
+pub(super) fn drawer_open() -> bool {
+    VIEW.get() != View::Home
+}
 pub(super) fn more_open() -> bool {
-    VIEW.get() == View::More || (matches!(VIEW.get(), View::Group(_)) && PARENT.get() == View::More)
+    VIEW.get() == View::More
 }
 pub(super) fn more_len() -> usize {
     MORE_DATA.with_borrow(Vec::len)
@@ -71,17 +82,56 @@ pub(super) fn bar_len() -> usize {
 pub(super) fn bar_slot(id: i32) -> bool {
     (FIRST..MORE_FIRST).contains(&id)
 }
+pub(super) fn search_query() -> String {
+    SEARCH_QUERY.with_borrow(String::clone)
+}
+pub(super) fn search_clear() {
+    SEARCH_QUERY.with_borrow_mut(String::clear);
+}
+
+pub(super) fn drawer_header() -> Option<(art::Symbol, u32, String, usize)> {
+    let lang = crate::language();
+    match VIEW.get() {
+        View::Home => None,
+        View::More => Some((
+            art::Symbol::More,
+            SILVER,
+            lang.pick("更多分类与入口", "More categories & shortcuts").into(),
+            more_len(),
+        )),
+        View::Group(group) => DATA.with_borrow(|data| {
+            let (symbol, accent) = match group {
+                Group::Builtin(cat) => (art::Symbol::Category(cat), hue(cat)),
+                Group::Folder(_) => (art::Symbol::CustomFolder, CUSTOM_FOLDER_HUE),
+            };
+            let name = data.group_name(group, lang);
+            let heading = if PARENT.get() == View::More {
+                format!("{} / {name}", lang.pick("更多", "More"))
+            } else {
+                name
+            };
+            Some((symbol, accent, heading, len()))
+        }),
+        View::Search => Some((
+            art::Symbol::Search,
+            ACCENT,
+            SEARCH_QUERY.with_borrow(String::clone),
+            len(),
+        )),
+    }
+}
+
 pub(super) fn button_row(id: i32) -> Option<Row> {
     if bar_slot(id) {
         return BAR_DATA.with_borrow(|r| r.get((id - FIRST) as usize).cloned());
     }
-    if more_open() && (MORE_FIRST..GROUP_FIRST).contains(&id) {
+    if VIEW.get() == View::More && (MORE_FIRST..GROUP_FIRST).contains(&id) {
         return MORE_DATA.with_borrow(|r| {
             r.get(MORE_PAGE.get() * GRID_PAGE + (id - MORE_FIRST) as usize)
                 .cloned()
         });
     }
-    if matches!(VIEW.get(), View::Group(_))
+    if matches!(VIEW.get(), View::Group(_) | View::Search)
         && (GROUP_FIRST..GROUP_FIRST + GRID_PAGE as i32).contains(&id)
     {
         return row(PAGE.get() * GRID_PAGE + (id - GROUP_FIRST) as usize);
@@ -105,38 +155,63 @@ pub(super) fn set_data(settings: Settings) {
 pub(super) fn rebuild() {
     let lang = crate::language();
     DATA.with_borrow(|data| {
-        let make_row = |entry: Shortcut, item: Option<&collection::Item>| {
+        let is_pinned_on_bar = |entry: &Shortcut| {
+            data.bar
+                .iter()
+                .take(BAR_CAPACITY)
+                .any(|slot| slot == entry)
+        };
+        let make_row = |entry: Shortcut, item: Option<&collection::Item>, in_drawer: bool| {
             let mut title = data.title(&entry, lang);
-            let (category, detail) = match &entry {
+            match &entry {
                 Shortcut::Group(g) => {
-                    let category = match g {
-                        Group::Builtin(cat) => *cat,
-                        Group::Folder(_) => Category::Folders,
+                    let (symbol, accent) = match g {
+                        Group::Builtin(cat) => (art::Symbol::Category(*cat), hue(*cat)),
+                        Group::Folder(_) => (art::Symbol::CustomFolder, CUSTOM_FOLDER_HUE),
                     };
-                    (
-                        category,
-                        format!("{} {}", data.count(*g), lang.pick("项收藏", "items")),
-                    )
+                    let n = data.count(*g);
+                    Row {
+                        title,
+                        detail: format!("{n} {}", lang.pick("项收藏", "items")),
+                        symbol,
+                        accent,
+                        count: Some(n),
+                        pinned_badge: false,
+                        empty: n == 0,
+                        action: Action::Open(entry),
+                    }
                 }
                 Shortcut::Item(p) => {
                     let item = item.or_else(|| data.items.iter().find(|i| &i.path == p));
-                    let cat = if item.is_some_and(|i| i.directory) {
-                        Category::Folders
-                    } else {
+                    let is_dir = item.is_some_and(|i| i.directory);
+                    if !is_dir {
                         title.truncate(shortcut_title(&title).len());
-                        match item.map(|i| i.group) {
-                            Some(Group::Builtin(c)) => c,
-                            _ => Category::Other,
-                        }
+                    }
+                    let (symbol, accent) = if is_dir {
+                        (art::Symbol::Directory, hue(Category::Folders))
+                    } else {
+                        (
+                            art::Symbol::File,
+                            match item.map(|i| i.group) {
+                                Some(Group::Builtin(c)) => hue(c),
+                                Some(Group::Folder(_)) => CUSTOM_FOLDER_HUE,
+                                None => SILVER,
+                            },
+                        )
                     };
-                    (cat, p.parent().unwrap_or(p).to_string_lossy().into_owned())
+                    let detail = p.parent().unwrap_or(p).to_string_lossy().into_owned();
+                    let pinned_badge = in_drawer && is_pinned_on_bar(&entry);
+                    Row {
+                        title,
+                        detail,
+                        symbol,
+                        accent,
+                        count: None,
+                        pinned_badge,
+                        empty: false,
+                        action: Action::Open(entry),
+                    }
                 }
-            };
-            Row {
-                title,
-                detail,
-                symbol: art::Symbol::Category(category),
-                action: Action::Open(entry),
             }
         };
         {
@@ -145,7 +220,7 @@ pub(super) fn rebuild() {
                 .iter()
                 .take(BAR_CAPACITY)
                 .cloned()
-                .map(|entry| make_row(entry, None))
+                .map(|entry| make_row(entry, None, false))
                 .collect();
             bar.push(Row {
                 title: if more_open() {
@@ -160,11 +235,15 @@ pub(super) fn rebuild() {
                 } else {
                     art::Symbol::More
                 },
+                accent: ACCENT,
+                count: None,
+                pinned_badge: false,
+                empty: false,
                 action: Action::More,
             });
             BAR_DATA.replace(bar);
         }
-        let more: Vec<_> = if more_open() {
+        let more: Vec<_> = if VIEW.get() == View::More {
             let mut entries = Vec::new();
             let other = Shortcut::Group(OTHER);
             entries.extend(
@@ -185,29 +264,85 @@ pub(super) fn rebuild() {
             }
             entries
                 .into_iter()
-                .map(|entry| make_row(entry, None))
+                .map(|entry| make_row(entry, None, true))
                 .collect()
         } else {
             Vec::new()
         };
-        MORE_PAGE.set(
-            MORE_PAGE
-                .get()
-                .min(more.len().saturating_sub(1) / GRID_PAGE),
-        );
+        if VIEW.get() == View::More {
+            MORE_PAGE.set(
+                MORE_PAGE
+                    .get()
+                    .min(more.len().saturating_sub(1) / GRID_PAGE),
+            );
+        }
         MORE_DATA.replace(more);
         let rows = match VIEW.get() {
             View::Group(g) => data
                 .items
                 .iter()
                 .filter(|it| it.group == g)
-                .map(|it| make_row(Shortcut::Item(it.path.clone()), Some(it)))
+                .map(|it| make_row(Shortcut::Item(it.path.clone()), Some(it), true))
                 .collect::<Vec<_>>(),
+            View::Search => {
+                let needle = SEARCH_QUERY.with_borrow(|q| q.trim().to_lowercase());
+                if needle.is_empty() {
+                    Vec::new()
+                } else {
+                    let mut matches: Vec<Row> = data
+                        .items
+                        .iter()
+                        .filter(|it| {
+                            collection::file_name(&it.path)
+                                .to_lowercase()
+                                .contains(&needle)
+                        })
+                        .map(|it| make_row(Shortcut::Item(it.path.clone()), Some(it), true))
+                        .collect();
+                    for g in data.groups() {
+                        if data.group_name(g, lang).to_lowercase().contains(&needle) {
+                            matches.push(make_row(Shortcut::Group(g), None, true));
+                        }
+                    }
+                    matches
+                }
+            }
             _ => Vec::new(),
         };
         PAGE.set(PAGE.get().min(rows.len().saturating_sub(1) / GRID_PAGE));
         ROW_DATA.replace(rows);
     });
+}
+
+pub(super) fn search_push(ch: char) {
+    SEARCH_QUERY.with_borrow_mut(|q| {
+        if q.chars().count() < 40 {
+            q.push(ch);
+        }
+    });
+    if VIEW.get() != View::Search {
+        show(View::Search);
+    } else {
+        PAGE.set(0);
+        rebuild();
+        refresh();
+    }
+}
+
+pub(super) fn search_pop() {
+    let empty = SEARCH_QUERY.with_borrow_mut(|q| {
+        q.pop();
+        q.is_empty()
+    });
+    if empty {
+        if VIEW.get() == View::Search {
+            show(View::Home);
+        }
+    } else {
+        PAGE.set(0);
+        rebuild();
+        refresh();
+    }
 }
 
 pub(super) fn show(view: View) {
@@ -217,8 +352,11 @@ pub(super) fn show(view: View) {
     if !opening && old != view {
         autohide::changing_view();
     }
+    if view != View::Search {
+        search_clear();
+    }
     if matches!(view, View::Group(_)) && !matches!(old, View::Group(_)) {
-        PARENT.set(old);
+        PARENT.set(if old == View::Search { View::Home } else { old });
     }
     if view == View::Home || (view == View::More && old == View::Home) {
         MORE_PAGE.set(0);
@@ -236,6 +374,10 @@ pub(super) fn show(view: View) {
 pub(super) fn back() {
     match VIEW.get() {
         View::Home => collapse(ISLAND.get()),
+        View::Search => {
+            search_clear();
+            show(View::Home);
+        }
         View::More => {
             show(View::Home);
             unsafe {
@@ -246,12 +388,13 @@ pub(super) fn back() {
             }
         }
         View::Group(g) => {
-            show(PARENT.get());
+            let parent = PARENT.get();
+            show(parent);
             let key = Action::Open(Shortcut::Group(g));
             let bar = BAR_DATA.with_borrow(|r| r.iter().position(|r| r.action == key));
             let id = if let Some(i) = bar {
                 Some(FIRST + i as i32)
-            } else {
+            } else if parent == View::More {
                 MORE_DATA
                     .with_borrow(|r| r.iter().position(|r| r.action == key))
                     .map(|index| {
@@ -259,6 +402,8 @@ pub(super) fn back() {
                         refresh();
                         MORE_FIRST + (index % GRID_PAGE) as i32
                     })
+            } else {
+                None
             };
             if let Some(id) = id {
                 unsafe {
@@ -334,5 +479,48 @@ mod tests {
             assert_eq!(row.detail, parent.to_string_lossy());
             assert!(row.action == Action::Open(Shortcut::Item(parent.join(name))));
         }
+    }
+
+    #[test]
+    fn custom_folders_and_builtin_folders_use_distinct_symbols() {
+        let mut data = Settings::default();
+        let custom = data.add_folder("项目资料");
+        data.bar = vec![
+            Shortcut::Group(Group::Builtin(Category::Folders)),
+            Shortcut::Group(custom),
+        ];
+        VIEW.set(View::Home);
+        DATA.replace(data);
+        rebuild();
+        let builtin = button_row(FIRST).unwrap();
+        let user = button_row(FIRST + 1).unwrap();
+        assert!(builtin.symbol == art::Symbol::Category(Category::Folders));
+        assert!(user.symbol == art::Symbol::CustomFolder);
+        assert_ne!(builtin.accent, user.accent);
+    }
+
+    #[test]
+    fn search_filters_collected_items_by_name() {
+        let mut data = Settings::default();
+        data.items.push(collection::Item {
+            path: PathBuf::from("C:/Work/Architecture.pdf"),
+            group: Group::Builtin(Category::Documents),
+            manual: true,
+            directory: false,
+        });
+        data.items.push(collection::Item {
+            path: PathBuf::from("C:/Work/Notes.txt"),
+            group: Group::Builtin(Category::Documents),
+            manual: true,
+            directory: false,
+        });
+        DATA.replace(data);
+        SEARCH_QUERY.replace("arch".into());
+        VIEW.set(View::Search);
+        rebuild();
+        assert_eq!(len(), 1);
+        assert_eq!(button_row(GROUP_FIRST).unwrap().title, "Architecture.pdf");
+        search_clear();
+        VIEW.set(View::Home);
     }
 }

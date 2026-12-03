@@ -1,7 +1,11 @@
+// Single-drawer island layout. See .agents/notes/ui-redesign.md.
 use super::*;
 
 pub(super) use tiles::BAR_CELL as CELL;
 use tiles::BAR_DEPTH;
+pub(super) const SETTINGS_LEN: i32 = 28;
+pub(super) const COLLAPSE_LEN: i32 = 30;
+pub(super) const CONTROLS_LEN: i32 = SETTINGS_LEN + COLLAPSE_LEN + 2;
 
 pub(super) fn work_area() -> RECT {
     let mut work = RECT::default();
@@ -21,7 +25,7 @@ pub(super) fn work_area() -> RECT {
 impl Dock {
     pub(super) fn idle_size(self, hover: f32, feedback: bool) -> (i32, i32) {
         if feedback {
-            return (178, 36);
+            return (196, 36);
         }
         if self.mode == DockMode::AutoHide {
             return capsule::STYLE.tucked_size(self.edge);
@@ -80,8 +84,8 @@ impl DockEdge {
         }
     }
 
-    // The toolbar stays against its dock edge. Grid, feedback and paging share
-    // the remaining rectangle, in normal reading orientation on every edge.
+    // The toolbar stays against its dock edge. The single drawer grows inward
+    // in normal reading orientation on every edge.
     pub(super) fn split(self, w: i32, h: i32) -> (RECT, RECT) {
         let dx = w.min(BAR_DEPTH);
         let dy = h.min(BAR_DEPTH);
@@ -123,15 +127,15 @@ impl Toolbar {
         let gap = i32::from(style.item_gap);
         Self {
             edge,
-            length: 2 * padding + (CELL + gap) * slots as i32 + 32,
+            length: 2 * padding + (CELL + gap) * slots as i32 + CONTROLS_LEN,
             padding,
             gap,
         }
     }
 
-    pub(super) fn size(&self, board: bool, count: usize, footer: bool) -> (i32, i32) {
-        if board {
-            let grid_height = tiles::height(count, footer);
+    pub(super) fn size(&self, drawer: bool, count: usize, footer: bool) -> (i32, i32) {
+        if drawer {
+            let grid_height = tiles::height(count, true, footer);
             let grid_width = tiles::width(count);
             if self.edge.vertical() {
                 (BAR_DEPTH + grid_width, self.length.max(grid_height))
@@ -142,52 +146,16 @@ impl Toolbar {
             let extra = if !footer {
                 0
             } else if self.edge.vertical() {
-                178
+                196
             } else {
-                26
+                28
             };
             self.edge.orient(self.length, BAR_DEPTH + extra)
         }
     }
 
-    // The old view stays against the dock edge; the detail panel grows inward.
-    pub(super) fn with_detail(&self, base: (i32, i32), count: usize, footer: bool) -> (i32, i32) {
-        let w = 40 + tiles::width(count);
-        let h = tiles::height(count, footer);
-        if self.edge.vertical() {
-            (base.0 + w, base.1.max(h))
-        } else {
-            (base.0.max(w), base.1 + h)
-        }
-    }
-
-    pub(super) fn panels(&self, w: i32, h: i32, base: (i32, i32)) -> (RECT, RECT, RECT) {
-        let (strip, mut more) = self.edge.split(w, h);
-        let mut detail = area(0, 0, w, h);
-        match self.edge {
-            DockEdge::Top => {
-                more.bottom = h.min(base.1);
-                detail.top = more.bottom;
-            }
-            DockEdge::Bottom => {
-                more.top = (h - base.1).max(0);
-                detail.bottom = more.top;
-            }
-            DockEdge::Left => {
-                more.right = w.min(base.0);
-                detail.left = more.right;
-            }
-            DockEdge::Right => {
-                more.left = (w - base.0).max(0);
-                detail.right = more.left;
-            }
-        }
-        // If the detail grid is taller, keep the parent grid at its old screen coordinates.
-        if self.edge.vertical() && h > base.1 {
-            more.top = (h - base.1) / 2;
-            more.bottom = more.top + base.1;
-        }
-        (strip, more, detail)
+    pub(super) fn panels(&self, w: i32, h: i32) -> (RECT, RECT) {
+        self.edge.split(w, h)
     }
 
     pub(super) fn slot(&self, strip: RECT, at: i32, len: i32) -> [i32; 4] {
@@ -195,7 +163,7 @@ impl Toolbar {
         let (along, depth) = self.edge.orient(w, h);
         let span = along.min(self.length);
         let pos = |n| (along - span) / 2 + (n * span + self.length / 2) / self.length;
-        let inset = (depth + 5) / 10;
+        let inset = (depth + 7) / 12;
         let (x, y) = self.edge.orient(pos(at), inset);
         let (w, h) = self.edge.orient(pos(at + len) - pos(at), depth - 2 * inset);
         [strip.left + x, strip.top + y, w, h]
@@ -207,7 +175,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tab_and_toolbar_share_the_dock_edge_while_more_opens_inward() {
+    fn tab_and_toolbar_share_the_dock_edge_while_single_drawer_opens_inward() {
         let work = area(60, 30, 1260, 830);
         for edge in [
             DockEdge::Top,
@@ -242,31 +210,17 @@ mod tests {
                 }
                 let slot = |(w, h), at| {
                     let frame = dock.frame(work, w, h, dock.idle_margin());
-                    let (strip, _) = edge.split(w, h);
+                    let (strip, _) = bar.panels(w, h);
                     let [x, y, w, h] = bar.slot(strip, at, CELL);
                     (frame.left + x, frame.top + y, w, h)
                 };
                 for i in 0..BAR_SLOTS {
-                    let at = 8 + i as i32 * CELL;
+                    let at = bar.padding + i as i32 * (CELL + bar.gap);
                     assert_eq!(slot(frames[1], at), slot(frames[2], at));
                 }
-                let base = frames[2];
-                let expanded = bar.with_detail(base, GRID_PAGE, true);
-                let parent_frame = dock.frame(work, base.0, base.1, 4);
-                let whole = dock.frame(work, expanded.0, expanded.1, 4);
-                let (_, before, _) = bar.panels(base.0, base.1, base);
-                let (_, after, detail) = bar.panels(expanded.0, expanded.1, base);
-                let before_cell = tiles::cell(before, GRID_PAGE, 5);
-                let after_cell = tiles::cell(after, GRID_PAGE, 5);
-                assert_eq!(
-                    (
-                        parent_frame.left + before_cell[0],
-                        parent_frame.top + before_cell[1]
-                    ),
-                    (whole.left + after_cell[0], whole.top + after_cell[1])
-                );
-                assert!(detail.right - detail.left >= 40 + tiles::width(GRID_PAGE));
-                assert!(detail.bottom - detail.top >= tiles::height(GRID_PAGE, true));
+                let (_, drawer) = bar.panels(frames[2].0, frames[2].1);
+                assert!(drawer.right - drawer.left >= tiles::width(GRID_PAGE));
+                assert!(drawer.bottom - drawer.top >= tiles::height(GRID_PAGE, true, true));
             }
         }
     }

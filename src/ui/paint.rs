@@ -1,31 +1,35 @@
 use super::*;
 
-// JetBrains web dark (jetbrains.com): near-black surfaces with a violet accent.
-pub(super) const BG: u32 = 0x27282c;
-pub(super) const POPUP_BG: u32 = 0x303033;
+// Restrained graphite surfaces with a single periwinkle-violet brand accent.
+// Design notes: .agents/notes/ui-redesign.md
+pub(super) const BG: u32 = 0x222327;
+pub(super) const DRAWER_BG: u32 = 0x2a2b30;
+pub(super) const PLATE_BG: u32 = 0x313239;
+pub(super) const POPUP_BG: u32 = 0x2b2c31;
 pub(super) const POPUP_TEXT_SIZE: i32 = 12;
 pub(super) const PANEL_RADIUS: i32 = 8;
-pub(super) const ROW_RADIUS: i32 = 4;
-pub(super) const EDGE: u32 = 0x474749;
-pub(super) const HOVER_BG: u32 = 0x303033;
-pub(super) const FOCUS_BG: u32 = 0x353159;
-pub(super) const INK: u32 = 0xf4f4f4;
-pub(super) const MUTED: u32 = 0x8c8c8e;
-pub(super) const SILVER: u32 = 0xd1d1d2;
-pub(super) const ACCENT: u32 = 0x6b57ff;
-// The ecosystem page's product palette: every category carries its own hue.
+pub(super) const ROW_RADIUS: i32 = 6;
+pub(super) const EDGE: u32 = 0x3c3d45;
+pub(super) const HOVER_BG: u32 = 0x34353d;
+pub(super) const FOCUS_BG: u32 = 0x343154;
+pub(super) const INK: u32 = 0xf2f3f5;
+pub(super) const MUTED: u32 = 0x8e9099;
+pub(super) const SILVER: u32 = 0xc9cbd3;
+pub(super) const ACCENT: u32 = 0x7b6cff;
+pub(super) const CUSTOM_FOLDER_HUE: u32 = 0xd69e5c;
+// Desaturated, calm category tints for subtle icon squircles and selection pills.
 pub(super) const HUES: [u32; 11] = [
-    0x4ca6ff, // Office
-    0xc711e1, // Assistant
-    0x3bea62, // Developer
-    0xfe2857, // Design
-    0x33c3ff, // Utilities
-    0x6b57ff, // Documents
-    0xfc801d, // Images
-    0xff318c, // Media
-    0xffaf0f, // Archives
-    0x21d789, // Folders
-    0x8c8c8e, // Other
+    0x689de0, // Office
+    0xb37ae0, // Assistant
+    0x5ec288, // Developer
+    0xe06c88, // Design
+    0x5bb8d4, // Utilities
+    0x7e82e8, // Documents
+    0xe09658, // Images
+    0xd96b9e, // Media
+    0xd4ac56, // Archives
+    0x5cb88a, // Folders
+    0x8e9099, // Other
 ];
 pub(super) fn hue(category: crate::collection::Category) -> u32 {
     HUES[category as usize % HUES.len()]

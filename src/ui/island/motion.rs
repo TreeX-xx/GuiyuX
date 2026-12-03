@@ -54,20 +54,12 @@ pub(in crate::ui) fn animation_enabled() -> bool {
     enabled != 0
 }
 
-// The icon pivots in place. See .agents/notes/module.md#当前工程.
-const TILT_SECONDS: f32 = 0.32;
-fn tilt_radians(elapsed: f32) -> f32 {
-    let t = (elapsed / TILT_SECONDS).clamp(0., 1.);
-    (std::f32::consts::TAU * t).sin() * (1. - t) * 9.0_f32.to_radians()
-}
-pub(super) fn icon_tilt(id: i32) -> f32 {
-    let hover = HOVER.get();
-    if hover.target == id
-        && id >= FIRST
-        && id < FIRST + SLOTS as i32
-        && let Some(start) = hover.started
-    {
-        tilt_radians(start.elapsed().as_secs_f32())
+// Smooth upward micro-lift on hover (replaces the old 9-degree wobble tilt).
+// See .agents/notes/ui-redesign.md.
+const LIFT_PX: f32 = 2.0;
+pub(super) fn icon_lift(id: i32) -> f32 {
+    if (FIRST..FIRST + SLOTS as i32).contains(&id) {
+        -LIFT_PX * strength(id)
     } else {
         0.
     }
@@ -145,14 +137,10 @@ pub(super) fn target(id: i32) {
 
 pub(super) fn tick(hwnd: HWND) {
     let mut hover = HOVER.get();
-    if hover.started.is_none_or(|t| {
-        t.elapsed().as_secs_f32()
-            >= if (FIRST..FIRST + SLOTS as i32).contains(&hover.target) {
-                TILT_SECONDS
-            } else {
-                HOVER_SECONDS
-            }
-    }) {
+    if hover
+        .started
+        .is_none_or(|t| t.elapsed().as_secs_f32() >= HOVER_SECONDS)
+    {
         hover.started = None;
         HOVER.set(hover);
         unsafe {
@@ -175,6 +163,22 @@ pub(super) unsafe extern "system" fn input(
         return 0;
     }
     match msg {
+        WM_MOUSEWHEEL => {
+            unsafe { SendMessageW(ISLAND.get(), msg, wp, lp) };
+            return 0;
+        }
+        WM_CHAR => {
+            if EXPANDED.get() {
+                unsafe { SendMessageW(ISLAND.get(), msg, wp, lp) };
+                return 0;
+            }
+        }
+        WM_KEYDOWN if wp as u16 == windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_BACK => {
+            if EXPANDED.get() && !nav::search_query().is_empty() {
+                unsafe { SendMessageW(ISLAND.get(), msg, wp, lp) };
+                return 0;
+            }
+        }
         WM_MOUSEMOVE => {
             if !capsule::active() && HOVER.get().target != id {
                 track(hwnd, id);
@@ -196,13 +200,17 @@ pub(super) unsafe extern "system" fn input(
 mod tests {
     use super::*;
     #[test]
-    fn hover_tilt_dampens_and_returns_upright() {
-        assert_eq!(tilt_radians(0.), 0.);
-        let first = tilt_radians(TILT_SECONDS * 0.25).to_degrees();
-        let rebound = tilt_radians(TILT_SECONDS * 0.75).to_degrees();
-        assert!((5.0..9.0).contains(&first));
-        assert!((-first..0.).contains(&rebound));
-        assert_eq!(tilt_radians(TILT_SECONDS), 0.);
-        assert_eq!(tilt_radians(5.), 0.);
+    fn hover_lift_is_smooth_and_clamped_to_bar_and_grid_slots() {
+        clear_hover();
+        assert_eq!(icon_lift(FIRST), 0.);
+        assert_eq!(icon_lift(HEADER), 0.);
+        HOVER.set(Hover {
+            target: FIRST,
+            from: [0.0; BUTTONS.len()],
+            started: None,
+        });
+        assert_eq!(icon_lift(FIRST), -LIFT_PX);
+        assert_eq!(icon_lift(FIRST + 1), 0.);
+        clear_hover();
     }
 }

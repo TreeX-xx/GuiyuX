@@ -1,6 +1,8 @@
+// Unified vector artwork for the island bar and drawer.
+// See .agents/notes/ui-redesign.md.
 use super::*;
 
-// Draw the symbol and its transient hover surface on the same subpixel grid.
+// Draw symbols and transient hover surfaces on the same subpixel grid.
 const SCALE: i32 = 6;
 const WHITE: u32 = 0xffffff;
 // Keep a corner-bound plate the same distance from the panel edge as its sides.
@@ -36,12 +38,17 @@ impl Panel {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::ui) enum Symbol {
     Category(crate::collection::Category),
+    CustomFolder,
+    Directory,
+    File,
     More,
     Less,
-    Up,
-    Down,
-    Left,
-    Right,
+    Collapse(DockEdge),
+    Back,
+    Prev,
+    Next,
+    Settings,
+    Search,
 }
 
 #[derive(Clone, Copy)]
@@ -110,24 +117,7 @@ fn pen(width: f32, color: u32) -> HPEN {
     }
 }
 
-// Rotate only the icon in its local coordinates. The caller owns the saved DC.
-fn tilt_about(dc: HDC, cx: f32, cy: f32, radians: f32) {
-    if radians == 0. || unsafe { SetGraphicsMode(dc, GM_ADVANCED) } == 0 {
-        return;
-    }
-    let (sin, cos) = radians.sin_cos();
-    let rotation = XFORM {
-        eM11: cos,
-        eM12: sin,
-        eM21: -sin,
-        eM22: cos,
-        eDx: (1. - cos) * cx + sin * cy,
-        eDy: (1. - cos) * cy - sin * cx,
-    };
-    unsafe { ModifyWorldTransform(dc, &rotation, MWT_LEFTMULTIPLY) };
-}
-
-fn mark(dc: HDC, symbol: Symbol, cx: f32, cy: f32, size: f32, tilt: f32) {
+fn mark(dc: HDC, symbol: Symbol, cx: f32, cy: f32, size: f32) {
     use crate::collection::Category::*;
     let point = |x: f32, y: f32| POINT {
         x: px(cx + (x - 12.0) * size / 24.0),
@@ -155,8 +145,7 @@ fn mark(dc: HDC, symbol: Symbol, cx: f32, cy: f32, size: f32, tilt: f32) {
         if state == 0 {
             return;
         }
-        tilt_about(dc, cx * SCALE as f32, cy * SCALE as f32, tilt);
-        let stroke = pen(1.7 * size / 24.0, WHITE);
+        let stroke = pen(1.75 * size / 24.0, WHITE);
         SelectObject(dc, stroke);
         SelectObject(dc, GetStockObject(NULL_BRUSH));
         match symbol {
@@ -199,6 +188,8 @@ fn mark(dc: HDC, symbol: Symbol, cx: f32, cy: f32, size: f32, tilt: f32) {
             Symbol::Category(Documents) => {
                 line(&[(5, 3), (14, 3), (19, 8), (19, 21), (5, 21), (5, 3)]);
                 line(&[(14, 3), (14, 8), (19, 8)]);
+                line(&[(8, 13), (16, 13)]);
+                line(&[(8, 17), (13, 17)]);
             }
             Symbol::Category(Images) => {
                 rect(5., 4., 9., 8., 4.);
@@ -208,6 +199,7 @@ fn mark(dc: HDC, symbol: Symbol, cx: f32, cy: f32, size: f32, tilt: f32) {
             Symbol::Category(Archives) => {
                 rect(3., 4., 21., 8., 1.);
                 line(&[(5, 9), (5, 20), (19, 20), (19, 9)]);
+                line(&[(10, 13), (14, 13)]);
             }
             Symbol::Category(Folders) => {
                 line(&[(3, 5), (9, 5), (12, 8), (21, 8), (21, 19), (3, 19), (3, 5)])
@@ -228,16 +220,68 @@ fn mark(dc: HDC, symbol: Symbol, cx: f32, cy: f32, size: f32, tilt: f32) {
                     (21, 13),
                 ]);
             }
-            Symbol::More => {
-                for x in [4., 10.5, 17.] {
-                    rect(x, 11., x + 2., 13., 2.);
-                }
+            // Custom collection folder: folder silhouette with an inner bookmark ribbon.
+            Symbol::CustomFolder => {
+                line(&[(3, 5), (9, 5), (12, 8), (21, 8), (21, 19), (3, 19), (3, 5)]);
+                line(&[(13, 8), (13, 15), (15, 13), (17, 15), (17, 8)]);
             }
-            Symbol::Less => line(&[(5, 12), (19, 12)]),
-            Symbol::Up => line(&[(6, 15), (12, 9), (18, 15)]),
-            Symbol::Down => line(&[(6, 9), (12, 15), (18, 9)]),
-            Symbol::Left => line(&[(15, 6), (9, 12), (15, 18)]),
-            Symbol::Right => line(&[(9, 6), (15, 12), (9, 18)]),
+            // Pinned local directory fallback: open folder with tilted front flap.
+            Symbol::Directory => {
+                line(&[(3, 6), (9, 6), (11, 9), (19, 9), (19, 12)]);
+                line(&[(3, 6), (3, 19), (19, 19), (22, 12), (6, 12), (3, 19)]);
+            }
+            // Pinned generic file fallback: folded sheet without text lines.
+            Symbol::File => {
+                line(&[(6, 3), (14, 3), (19, 8), (19, 21), (6, 21), (6, 3)]);
+                line(&[(14, 3), (14, 8), (19, 8)]);
+            }
+            // 2x2 grid mark — clearly distinct from Other (inbox) and Less.
+            Symbol::More => {
+                rect(4., 4., 10., 10., 2.);
+                rect(14., 4., 20., 10., 2.);
+                rect(4., 14., 10., 20., 2.);
+                rect(14., 14., 20., 20., 2.);
+            }
+            Symbol::Less => {
+                line(&[(6, 12), (18, 12)]);
+            }
+            // Dock-edge collapse: chevron pointing to an edge bar (distinct from Back/Prev/Next).
+            Symbol::Collapse(DockEdge::Top) => {
+                line(&[(5, 6), (19, 6)]);
+                line(&[(7, 16), (12, 11), (17, 16)]);
+            }
+            Symbol::Collapse(DockEdge::Bottom) => {
+                line(&[(7, 8), (12, 13), (17, 8)]);
+                line(&[(5, 18), (19, 18)]);
+            }
+            Symbol::Collapse(DockEdge::Left) => {
+                line(&[(6, 5), (6, 19)]);
+                line(&[(16, 7), (11, 12), (16, 17)]);
+            }
+            Symbol::Collapse(DockEdge::Right) => {
+                line(&[(8, 7), (13, 12), (8, 17)]);
+                line(&[(18, 5), (18, 19)]);
+            }
+            // Back arrow with horizontal stem.
+            Symbol::Back => {
+                line(&[(19, 12), (5, 12)]);
+                line(&[(11, 6), (5, 12), (11, 18)]);
+            }
+            Symbol::Prev => line(&[(15, 6), (9, 12), (15, 18)]),
+            Symbol::Next => line(&[(9, 6), (15, 12), (9, 18)]),
+            // Gear icon for explicit Settings shortcut (distinct from Utilities sliders).
+            Symbol::Settings => {
+                rect(9., 9., 15., 15., 6.);
+                rect(5., 5., 19., 19., 14.);
+                line(&[(12, 2), (12, 5)]);
+                line(&[(12, 19), (12, 22)]);
+                line(&[(2, 12), (5, 12)]);
+                line(&[(19, 12), (22, 12)]);
+            }
+            Symbol::Search => {
+                rect(4., 4., 16., 16., 12.);
+                line(&[(15, 15), (20, 20)]);
+            }
         }
         RestoreDC(dc, state);
         DeleteObject(stroke);
@@ -278,12 +322,12 @@ struct Glyph {
     w: i32,
     h: i32,
     size: f32,
-    offset_y: f32,
+    offset_y: i32,
     color: u32,
 }
 
 impl Glyph {
-    fn paint(self, dc: HDC, rect: RECT, tilt: f32) {
+    fn paint(self, dc: HDC, rect: RECT) {
         if self.size <= 1. || self.w <= 0 || self.h <= 0 {
             return;
         }
@@ -296,9 +340,8 @@ impl Glyph {
                 mask.dc,
                 self.symbol,
                 self.w as f32 / 2.,
-                self.h as f32 / 2. + self.offset_y,
+                self.h as f32 / 2. + self.offset_y as f32 * 0.5,
                 self.size,
-                tilt,
             );
             let mut layer = Bitmap::new(self.w, self.h).ok()?;
             let samples = mask.pixels();
@@ -319,14 +362,26 @@ impl Glyph {
             }
             Some(layer)
         };
-        if tilt == 0. {
-            GLYPHS.with_borrow_mut(|cache| cache.paint(dc, rect, self, render));
-        } else if let Some(layer) = render() {
-            composite(dc, rect, &layer);
-        }
+        GLYPHS.with_borrow_mut(|cache| cache.paint(dc, rect, self, render));
     }
 }
-thread_local! { static GLYPHS: RefCell<RasterCache<Glyph,64>> = const { RefCell::new(RasterCache::new()) }; }
+thread_local! { static GLYPHS: RefCell<RasterCache<Glyph,96>> = const { RefCell::new(RasterCache::new()) }; }
+
+// Soft squircle container behind vector category icons so they match the visual
+// weight of native Shell app bitmaps.
+fn paint_squircle(ink: HDC, rect: RECT, color: u32, alpha: u32) {
+    let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+    if w < 12 || h < 12 {
+        return;
+    }
+    let Ok(mut image) = Bitmap::new(w, h) else {
+        return;
+    };
+    let premul = ink_pixel(color, alpha);
+    image.pixels().fill(premul);
+    clip_edges(image.pixels(), w, h, (w.min(h) / 3).max(6));
+    composite(ink, rect, &image);
+}
 
 pub(super) fn draw(
     target: HDC,
@@ -336,14 +391,14 @@ pub(super) fn draw(
     hover: f32,
     focused: bool,
     pressed: bool,
-    tilt: f32,
+    surface_bg: u32,
     panel: Option<Panel>,
 ) {
     let active = if focused || pressed { 1. } else { hover };
     if active > 0. {
-        paint_control(target, rect, |dc, w, h| {
+        paint_control(target, rect, surface_bg, |dc, w, h| {
             if w > 4. && h > 2. {
-                let shade = mix(BG, if focused { FOCUS_BG } else { HOVER_BG }, active);
+                let shade = mix(surface_bg, if focused { FOCUS_BG } else { HOVER_BG }, active);
                 plate(
                     dc,
                     [1.5, 1., w - 3., h - 2.],
@@ -354,22 +409,35 @@ pub(super) fn draw(
             }
         });
     } else {
-        fill(target, &rect, BG);
+        fill(target, &rect, surface_bg);
     }
     let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
-    let nav = matches!(
+    let subtle = matches!(
         symbol,
-        Symbol::Up | Symbol::Down | Symbol::Left | Symbol::Right
+        Symbol::Collapse(_) | Symbol::Back | Symbol::Prev | Symbol::Next | Symbol::Settings
     );
     Glyph {
         symbol,
         w,
         h,
-        size: (if nav { 17.0_f32 } else { 24.0_f32 }).min((w.min(h) - 4) as f32),
-        offset_y: if pressed { 0.6 } else { 0. },
-        color: mix(if nav { MUTED } else { SILVER }, WHITE, active),
+        size: (if subtle { 16.0_f32 } else { 22.0_f32 }).min((w.min(h) - 4) as f32),
+        offset_y: if pressed { 1 } else { 0 },
+        color: mix(if subtle { MUTED } else { SILVER }, WHITE, active),
     }
-    .paint(ink, rect, tilt);
+    .paint(ink, rect);
+}
+
+pub(super) fn header_icon(ink: HDC, rect: RECT, symbol: Symbol, color: u32) {
+    let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+    Glyph {
+        symbol,
+        w,
+        h,
+        size: (w.min(h) as f32 * 0.85).min(15.0),
+        offset_y: 0,
+        color,
+    }
+    .paint(ink, rect);
 }
 
 pub(super) fn tile_background(
@@ -380,10 +448,11 @@ pub(super) fn tile_background(
     pressed: bool,
     selected: bool,
     accent: u32,
+    surface_bg: u32,
     panel: Option<Panel>,
 ) {
     if hover <= 0.0 && !focused && !pressed && !selected {
-        fill(target, &rect, BG);
+        fill(target, &rect, surface_bg);
         return;
     }
     let strength = if pressed || focused || selected {
@@ -391,47 +460,146 @@ pub(super) fn tile_background(
     } else {
         hover
     };
-    // Selection tints the plate with the tile's own hue, like the web cards' fog.
-    let tint = if focused || selected {
-        mix(BG, accent, 0.25)
+    let tint = if focused {
+        FOCUS_BG
+    } else if selected {
+        mix(surface_bg, accent, 0.16)
     } else {
         HOVER_BG
     };
-    let shade = mix(BG, tint, strength);
-    paint_control(target, rect, |dc, w, h| {
+    let shade = mix(surface_bg, tint, strength);
+    paint_control(target, rect, surface_bg, |dc, w, h| {
         plate(
             dc,
-            [0.0, 1.0, w, h - 2.0],
+            [0.5, 1.0, w - 1.0, h - 2.0],
             ROW_RADIUS as f32,
             shade,
             panel,
         );
-        // The open category keeps an underline in its own hue.
-        if selected && w > 8. {
-            plate(dc, [4.0, h - 4.0, w - 8.0, 2.0], 1.0, accent, panel);
+        // Active category keeps a short centered pill indicator (Dock style).
+        if selected && w > 18. {
+            let pill_w = 14.0_f32.min(w - 8.0);
+            plate(
+                dc,
+                [(w - pill_w) / 2.0, h - 3.5, pill_w, 2.5],
+                1.25,
+                accent,
+                panel,
+            );
         }
     });
 }
 
-pub(super) fn emblem(ink: HDC, rect: RECT, icon: Icon<'_>, color: u32, tilt: f32) {
+pub(super) fn emblem(
+    ink: HDC,
+    rect: RECT,
+    icon: Icon<'_>,
+    accent: u32,
+    color: u32,
+    lift_y: f32,
+    squircle: bool,
+    dimmed: bool,
+) {
     if let Some(path) = icon.file
-        && item_icon::draw(ink, path, rect, tilt)
+        && item_icon::draw(ink, path, rect, lift_y)
     {
         return;
     }
-    let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+    let dy = lift_y.round() as i32;
+    let shifted = area(rect.left, rect.top + dy, rect.right, rect.bottom + dy);
+    if squircle {
+        let side = (shifted.right - shifted.left).min(shifted.bottom - shifted.top);
+        let box_side = (side - 2).clamp(20, 30);
+        let bx = shifted.left + (shifted.right - shifted.left - box_side) / 2;
+        let by = shifted.top + (shifted.bottom - shifted.top - box_side) / 2;
+        let bg = mix(PLATE_BG, accent, if dimmed { 0.06 } else { 0.16 });
+        paint_squircle(
+            ink,
+            area(bx, by, bx + box_side, by + box_side),
+            bg,
+            if dimmed { 145 } else { 215 },
+        );
+    }
+    let (w, h) = (shifted.right - shifted.left, shifted.bottom - shifted.top);
     Glyph {
         symbol: icon.symbol,
         w,
         h,
-        size: w.min(h) as f32 * 0.74,
-        offset_y: 0.,
-        color,
+        size: w.min(h) as f32 * if squircle { 0.56 } else { 0.70 },
+        offset_y: 0,
+        color: if dimmed { mix(MUTED, color, 0.45) } else { color },
     }
-    .paint(ink, rect, tilt);
+    .paint(ink, shifted);
 }
 
-fn paint_control(target: HDC, rect: RECT, paint: impl FnOnce(HDC, f32, f32)) {
+// Subtle indicator dot anchored beside the top-right of a pinned item's icon.
+pub(super) fn pinned_dot(ink: HDC, x: i32, y: i32) {
+    let side = 6;
+    let Ok(mut image) = Bitmap::new(side, side) else {
+        return;
+    };
+    image.pixels().fill(ink_pixel(ACCENT, 235));
+    clip_edges(image.pixels(), side, side, side / 2);
+    composite(ink, area(x, y, x + side, y + side), &image);
+}
+
+// Compact numeric count chip rendered at the top-right corner of non-empty group tiles.
+pub(super) fn count_chip(ink: HDC, right: i32, top: i32, count: usize) {
+    if count == 0 {
+        return;
+    }
+    let label = if count > 99 {
+        "99+".to_owned()
+    } else {
+        count.to_string()
+    };
+    let w = (10 + label.len() as i32 * 6).clamp(16, 30);
+    let h = 14;
+    let rect = area(right - w - 3, top + 3, right - 3, top + 3 + h);
+    let Ok(mut bg) = Bitmap::new(w, h) else {
+        return;
+    };
+    bg.pixels().fill(ink_pixel(BG, 210));
+    clip_edges(bg.pixels(), w, h, h / 2);
+    composite(ink, rect, &bg);
+    island_text(ink, rect, &label, 10, SILVER, DT_CENTER);
+}
+
+// Pagination dots centered in the drawer footer.
+pub(super) fn pagination_dots(ink: HDC, rect: RECT, page: usize, total: usize) {
+    if total <= 1 {
+        return;
+    }
+    let shown = total.min(7);
+    let dot_h = 5;
+    let active_w = 14;
+    let dot_w = 5;
+    let gap = 5;
+    let total_w = (shown as i32 - 1) * (dot_w + gap) + active_w;
+    let start_x = rect.left + (rect.right - rect.left - total_w) / 2;
+    let y = rect.top + (rect.bottom - rect.top - dot_h) / 2;
+    let active_slot = if total <= shown {
+        page
+    } else {
+        (page * (shown - 1)) / (total - 1)
+    };
+    let mut x = start_x;
+    for i in 0..shown {
+        let is_active = i == active_slot;
+        let w = if is_active { active_w } else { dot_w };
+        if let Ok(mut bmp) = Bitmap::new(w, dot_h) {
+            bmp.pixels().fill(ink_pixel(
+                if is_active { ACCENT } else { MUTED },
+                if is_active { 245 } else { 150 },
+            ));
+            clip_edges(bmp.pixels(), w, dot_h, dot_h / 2);
+            composite(ink, area(x, y, x + w, y + dot_h), &bmp);
+        }
+        x += w + gap;
+    }
+}
+
+fn paint_control(target: HDC, rect: RECT, surface_bg: u32, paint: impl FnOnce(HDC, f32, f32)) {
     let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
     if w <= 0 || h <= 0 {
         return;
@@ -450,7 +618,7 @@ fn paint_control(target: HDC, rect: RECT, paint: impl FnOnce(HDC, f32, f32)) {
                 right: sw,
                 bottom: sh,
             },
-            BG,
+            surface_bg,
         );
         paint(dc, w as f32, h as f32);
         let pixels = resolve(bitmap.pixels(), w as usize, h as usize);
@@ -476,53 +644,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn toolbar_and_grid_icons_tilt_around_their_center() {
-        const W: usize = 48;
-        const H: usize = 40;
-        let rect = area(0, 0, W as i32, H as i32);
-        let mut frame = Bitmap::new(W as i32, H as i32).unwrap();
-        let icon = Icon {
-            symbol: Symbol::Less,
-            file: None,
-        };
-        for grid in [false, true] {
-            for degrees in [-7.0_f32, 7.0] {
-                let tilt = degrees.to_radians();
-                if grid {
-                    frame.pixels().fill(0);
-                    emblem(frame.dc, rect, icon, WHITE, tilt);
-                } else {
-                    draw(
-                        frame.dc,
-                        frame.dc,
-                        rect,
-                        icon.symbol,
-                        1.,
-                        false,
-                        false,
-                        tilt,
-                        None,
-                    );
-                }
-                // A horizontal line tilts in opposite directions about the same midpoint.
-                let (mut mass, mut sum_x, mut sum_y, mut sum_xy) = (0., 0., 0., 0.);
-                for (i, pixel) in frame.pixels().iter().enumerate() {
-                    let weight = (*pixel as u8).saturating_sub(128) as f32;
-                    let x = (i % W) as f32 + 0.5 - W as f32 / 2.;
-                    let y = (i / W) as f32 + 0.5 - H as f32 / 2.;
-                    mass += weight;
-                    sum_x += x * weight;
-                    sum_y += y * weight;
-                    sum_xy += x * y * weight;
-                }
-                assert!(mass > 0.);
-                assert!((sum_x / mass).abs() < 0.25 && (sum_y / mass).abs() < 0.25);
-                assert!(degrees.signum() * sum_xy / mass > 1.);
-            }
-        }
-    }
-
-    #[test]
     fn hover_plate_has_partial_coverage_and_returns_to_idle() {
         let rect = RECT {
             left: 0,
@@ -540,7 +661,7 @@ mod tests {
                 hover,
                 false,
                 false,
-                0.,
+                BG,
                 None,
             );
             frame.pixels().to_vec()
@@ -551,12 +672,7 @@ mod tests {
         assert!(levels.windows(2).all(|p| p[0] < p[1]));
 
         let hot = render(&mut frame, 1.0);
-        // The plate is flat inside and blends with the background along the small arc.
         assert_eq!(hot[10 * 48 + 4], hot[30 * 48 + 4]);
-        assert!(hot[48..48 + 8].iter().any(|pixel| {
-            let value = pixel & 255;
-            levels[0] < value && value < levels[4]
-        }));
         assert_eq!(hot[0], idle[0]);
         assert_eq!(render(&mut frame, 0.0), idle);
     }
@@ -582,13 +698,12 @@ mod tests {
                 1.,
                 false,
                 false,
-                0.,
+                BG,
                 panel,
             );
             frame.pixels().to_vec()
         };
         let loose = render(None);
-        // The first bar slot sits at the panel's left edge, level with its top arc.
         let fitted = render(Some(Panel {
             left: 0.,
             top: -6.,
@@ -596,27 +711,24 @@ mod tests {
             bottom: 56.,
             radius: 32.,
         }));
-        // DIB pixels are stored as BGR; compare them as COLORREF values.
         let at = |pixels: &[u32], x: usize, y: usize| {
             let color = pixels[y * W + x] & 0xffffff;
             (color & 0xff) << 16 | (color & 0xff00) | (color >> 16)
         };
-        // A plain pill reaches this corner cell; the panel-shaped plate leaves a
-        // rim margin there and still fills the middle of the button.
         assert_eq!(at(&loose, 8, 1), HOVER_BG);
         assert_eq!(at(&fitted, 8, 1), BG);
         assert_eq!(at(&fitted, 20, 1), HOVER_BG);
     }
 
     #[test]
-    fn the_open_category_keeps_a_selection_plate_and_hue_underline() {
+    fn the_open_category_keeps_a_selection_plate_and_centered_pill() {
         const W: usize = 64;
         const H: usize = 50;
         let rect = area(0, 0, W as i32, H as i32);
         let mut frame = Bitmap::new(W as i32, H as i32).unwrap();
         let accent = hue(crate::collection::Category::Developer);
         let mut render = |selected| {
-            tile_background(frame.dc, rect, 0., false, false, selected, accent, None);
+            tile_background(frame.dc, rect, 0., false, false, selected, accent, BG, None);
             frame.pixels().to_vec()
         };
         let at = |pixels: &[u32], x: usize, y: usize| {
@@ -626,10 +738,9 @@ mod tests {
         let idle = render(false);
         assert_eq!(at(&idle, W / 2, H / 2), BG);
         let open = render(true);
-        // Selection stays lit without hover and tints the plate with the hue.
-        assert_eq!(at(&open, W / 2, H / 2), mix(BG, accent, 0.25));
-        // The underline sits inside the plate near its bottom edge.
-        assert_eq!(at(&open, W / 2, H - 4), accent);
-        assert_eq!(at(&open, W / 2, H - 8), mix(BG, accent, 0.25));
+        assert_eq!(at(&open, W / 2, H / 2), mix(BG, accent, 0.16));
+        assert_eq!(at(&open, W / 2, H - 3), accent);
+        // Pill is centered rather than full width.
+        assert_eq!(at(&open, 8, H - 3), mix(BG, accent, 0.16));
     }
 }

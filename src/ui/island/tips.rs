@@ -22,7 +22,7 @@ pub(super) fn install(owner: HWND) -> io::Result<()> {
             0,
         )?;
         SendMessageW(tip, TTM_SETDELAYTIME, TTDT_INITIAL as usize, 400);
-        for id in [HEADER, GROUP_BACK]
+        for id in [HEADER, SETTINGS_BTN, GROUP_BACK]
             .into_iter()
             .chain(FIRST..FIRST + SLOTS as i32)
         {
@@ -51,6 +51,9 @@ fn hint(anchor: HWND) -> String {
     }
     if id == HEADER {
         return t.collapse.into();
+    }
+    if id == SETTINGS_BTN {
+        return t.settings.into();
     }
     if id == GROUP_BACK {
         return t.back.into();

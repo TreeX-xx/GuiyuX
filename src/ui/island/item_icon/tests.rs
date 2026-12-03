@@ -169,7 +169,7 @@ fn shell_icon_colors_and_alpha_survive_the_glass_on_a_real_tile() {
                     assert!(foreground.contains(&color));
                 }
                 let mut material = Bitmap::new(w, h).unwrap();
-                fill(material.dc, &r, BG);
+                fill(material.dc, &r, if id == FIRST { BG } else { DRAWER_BG });
                 let mut empty = Bitmap::new(w, h).unwrap();
                 empty.pixels().fill(0);
                 surface::finish(&mut material, &mut empty, w, h, style, 255);

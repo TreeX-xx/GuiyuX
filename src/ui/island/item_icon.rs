@@ -121,21 +121,18 @@ struct FileIcon {
 }
 
 impl FileIcon {
-    fn draw(&mut self, dc: HDC, rect: RECT, tilt: f32) -> bool {
+    fn draw(&mut self, dc: HDC, rect: RECT, lift_y: f32) -> bool {
         let size = rect.right - rect.left;
         if size < 8 {
             return false;
         }
-        if tilt == 0. {
-            if self.upright.as_ref().is_none_or(|(s, _)| *s != size) {
-                self.upright = self.pixels.render(size, 0.).map(|bmp| (size, bmp));
-            }
-            if let Some((_, bmp)) = &self.upright {
-                composite(dc, rect, bmp);
-                return true;
-            }
-        } else if let Some(bmp) = self.pixels.render(size, tilt) {
-            composite(dc, rect, &bmp);
+        if self.upright.as_ref().is_none_or(|(s, _)| *s != size) {
+            self.upright = self.pixels.render(size, 0.).map(|bmp| (size, bmp));
+        }
+        if let Some((_, bmp)) = &self.upright {
+            let dy = lift_y.round() as i32;
+            let shifted = area(rect.left, rect.top + dy, rect.right, rect.bottom + dy);
+            composite(dc, shifted, bmp);
             return true;
         }
         false
@@ -267,12 +264,12 @@ pub(super) fn reset() {
     LOADER.take();
 }
 
-pub(super) fn draw(dc: HDC, path: &Path, rect: RECT, tilt: f32) -> bool {
+pub(super) fn draw(dc: HDC, path: &Path, rect: RECT, lift_y: f32) -> bool {
     LOADER.with_borrow_mut(|slot| {
         slot.as_mut()
             .and_then(|loader| loader.icons.iter_mut().find(|(key, _)| key == path))
             .and_then(|(_, icon)| icon.as_mut())
-            .is_some_and(|icon| icon.draw(dc, rect, tilt))
+            .is_some_and(|icon| icon.draw(dc, rect, lift_y))
     })
 }
 

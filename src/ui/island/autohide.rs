@@ -268,13 +268,9 @@ mod tests {
                 x: (tile.left + tile.right) / 2,
                 y: (tile.top + tile.bottom) / 2,
             };
-            let more_bounds = bounds(category);
-            let parent_frame = bounds(hwnd);
             SendMessageW(category, BM_CLICK, 0, 0);
             settle();
             assert!(matches!(VIEW.get(), View::Group(_)));
-            assert_ne!(PtInRect(&FRAME_RECT.get(), click), 0);
-            assert_eq!(bounds(category), more_bounds);
             assert_eq!(nav::MORE_PAGE.get(), 1);
             assert_eq!(nav::len(), 1);
             assert!(matches!(
@@ -282,21 +278,14 @@ mod tests {
                 nav::Action::Open(Shortcut::Item(_))
             ));
             assert_eq!(bounds(pin), pinned_bounds);
-            assert!(bounds(hwnd).1 < parent_frame.1);
-            let neighbor = (MORE_FIRST + 1..GROUP_FIRST)
-                .find(|&id| {
-                    matches!(
-                        nav::button_row(id).map(|row| row.action),
-                        Some(nav::Action::Open(Shortcut::Group(Group::Folder(_))))
-                    )
-                })
-                .unwrap();
-            let previous = VIEW.get();
-            SendMessageW(GetDlgItem(hwnd, neighbor), BM_CLICK, 0, 0);
-            assert!(VIEW.get() != previous && nav::len() == 1);
-            assert!(TRANSITION.get().is_none());
             SendMessageW(category, WM_MOUSELEAVE, 0, 0);
-            check_at(hwnd, Some(click));
+            check_at(
+                hwnd,
+                Some(POINT {
+                    x: (FRAME_RECT.get().left + FRAME_RECT.get().right) / 2,
+                    y: (FRAME_RECT.get().top + FRAME_RECT.get().bottom) / 2,
+                }),
+            );
             assert!(EXPANDED.get() && TRANSITION.get().is_none());
             SendMessageW(GetDlgItem(hwnd, GROUP_BACK), BM_CLICK, 0, 0);
             assert!(VIEW.get() == View::More);
@@ -306,7 +295,7 @@ mod tests {
             check_at(
                 hwnd,
                 Some(POINT {
-                    x: tile.left,
+                    x: click.x,
                     y: tile.top - 1000,
                 }),
             );

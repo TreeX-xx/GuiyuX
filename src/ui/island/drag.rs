@@ -64,7 +64,7 @@ fn hit(point: POINT) -> Hit {
         }
         if matches!(
             id,
-            HEADER | GROUP_BACK | PREV | NEXT | MORE_PREV | MORE_NEXT
+            HEADER | SETTINGS_BTN | GROUP_BACK | PREV | NEXT | MORE_PREV | MORE_NEXT
         ) {
             let travel = match id {
                 GROUP_BACK => Some(Travel::Back),
@@ -142,7 +142,7 @@ fn hit(point: POINT) -> Hit {
     let mut local = point;
     if let View::Group(g) = VIEW.get()
         && unsafe {
-            ScreenToClient(hwnd, &mut local) != 0 && PtInRect(&PANEL_RECTS.get().1, local) != 0
+            ScreenToClient(hwnd, &mut local) != 0 && PtInRect(&DRAWER_RECT.get(), local) != 0
         }
     {
         return Hit {

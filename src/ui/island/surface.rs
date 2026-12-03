@@ -152,7 +152,9 @@ pub(super) fn finish(
     opacity: u32,
 ) {
     let base = ink_pixel(BG, 255);
+    let drawer_base = ink_pixel(DRAWER_BG, 255);
     let flat = glass::blend_pixel(base, BG, style.transparency, || None);
+    let drawer_flat = glass::blend_pixel(drawer_base, DRAWER_BG, style.transparency, || None);
     let foreground = ink.pixels();
     let pixels = face.pixels();
     let shadow = u32::from(style.transparency.saturating_sub(50)) * 180 / 50;
@@ -170,6 +172,7 @@ pub(super) fn finish(
         };
         // Most of the panel is the same tint and sheen across a scanline.
         let interior = finish_material(flat, w / 2);
+        let drawer_interior = finish_material(drawer_flat, w / 2);
         for (x, pixel) in row.iter_mut().enumerate() {
             let i = y as usize * w as usize + x;
             let x = x as i32;
@@ -179,6 +182,12 @@ pub(super) fn finish(
                     interior
                 } else {
                     finish_material(flat, x)
+                }
+            } else if color == drawer_base {
+                if x >= margin && x < w - margin {
+                    drawer_interior
+                } else {
+                    finish_material(drawer_flat, x)
                 }
             } else {
                 let material =

@@ -59,11 +59,11 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             frosted: true,
-            transparency: 50,
-            edge_margin: Some(4),
-            bar_padding: 0,
-            item_gap: 3,
-            corner_radius: 19,
+            transparency: 45,
+            edge_margin: Some(6),
+            bar_padding: 6,
+            item_gap: 4,
+            corner_radius: 18,
         }
     }
 }
@@ -202,11 +202,11 @@ mod tests {
             fresh.appearance,
             Appearance {
                 frosted: true,
-                transparency: 50,
-                edge_margin: Some(4),
-                bar_padding: 0,
-                item_gap: 3,
-                corner_radius: 19,
+                transparency: 45,
+                edge_margin: Some(6),
+                bar_padding: 6,
+                item_gap: 4,
+                corner_radius: 18,
             }
         );
         save(&path, &fresh).unwrap();
