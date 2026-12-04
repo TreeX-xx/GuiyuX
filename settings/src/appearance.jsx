@@ -75,7 +75,18 @@ const WALLPAPERS = [
   { id: "aurora", zh: "极光", en: "Aurora" },
 ];
 
-function DockPreview({ state, style, expanded, wallpaper, onToggleExpanded, onWallpaper }) {
+function sameAppearance(a, b) {
+  return Boolean(a && b)
+    && a.frosted === b.frosted
+    && a.transparency === b.transparency
+    && a.edgeMargin === b.edgeMargin
+    && a.barPadding === b.barPadding
+    && a.itemGap === b.itemGap
+    && a.cornerRadius === b.cornerRadius
+    && (a.collapsed || "arc") === (b.collapsed || "arc");
+}
+
+function DockPreview({ state, style, expanded, dragging, wallpaper, onToggleExpanded, onWallpaper }) {
   const t = useText();
   const { edge, mode } = state.dock;
   const collapsed = style.collapsed || "arc";
@@ -124,10 +135,12 @@ function DockPreview({ state, style, expanded, wallpaper, onToggleExpanded, onWa
         data-mode={mode}
         data-collapsed={collapsed}
         data-open={expanded}
+        data-dragging={dragging || undefined}
         style={{
           ...capsuleStyle,
           "--opacity": 1 - style.transparency / 100,
           "--bar-length": 2 * style.barPadding + 60 + (64 + style.itemGap) * (pins.length + 1),
+          "--bar-depth": 64 + margin + 12,
           "--bar-padding": style.barPadding + "em",
           "--item-gap": style.itemGap + "em",
           "--corner-radius": style.cornerRadius + "em",
@@ -178,9 +191,13 @@ export default function Appearance({ state, run, saved, failed }) {
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const latest = useRef(style);
-  const dragging = useRef(false);
+  const dragging = useRef(null);
+  const [isDragging, setIsDragging] = useState(false);
   const previousCommit = useRef(state.appearance);
+  const submitted = useRef(state.appearance);
   const revision = useRef(0);
+  const advancedRef = useRef(null);
+  const vertical = state.dock.edge === "left" || state.dock.edge === "right";
 
   function display(next, normalize = true) {
     latest.current = next;
@@ -190,26 +207,38 @@ export default function Appearance({ state, run, saved, failed }) {
   useEffect(() => {
     if (!dragging.current && !revision.current) {
       previousCommit.current = state.appearance;
+      submitted.current = state.appearance;
       display(state.appearance);
     }
   }, [state.appearance]);
 
+  function startDrag(field) {
+    dragging.current = field;
+    setIsDragging(true);
+    setShowExpanded(true);
+  }
   function preview(field, value) {
-    if (!dragging.current) return;
+    if (dragging.current !== field) return;
     const next = { ...latest.current, [field]: value };
     display(next);
     previewAppearance(next, failed);
   }
   async function commit(next, normalize = true) {
-    dragging.current = false;
+    dragging.current = null;
+    setIsDragging(false);
     display(next, normalize);
+    if (sameAppearance(next, revision.current ? submitted.current : previousCommit.current)) return;
+    submitted.current = next;
     const token = ++revision.current;
     try {
       await commitAppearance(next);
       previousCommit.current = next;
       if (token === revision.current) saved(next);
     } catch (e) {
-      if (token === revision.current) display(previousCommit.current);
+      if (token === revision.current) {
+        submitted.current = previousCommit.current;
+        display(previousCommit.current);
+      }
       failed(e);
     } finally {
       if (token === revision.current) revision.current = 0;
@@ -222,6 +251,7 @@ export default function Appearance({ state, run, saved, failed }) {
     }
     const percent = Math.max(0, Math.min(100, Math.round(Number(number))));
     if (Number.isFinite(percent) && percent !== latest.current.transparency) {
+      setShowExpanded(true);
       void commit({ ...latest.current, transparency: percent });
     } else {
       setNumber(String(latest.current.transparency));
@@ -233,13 +263,15 @@ export default function Appearance({ state, run, saved, failed }) {
     setNumber(raw);
     const percent = Number(raw);
     if (raw && percent <= 100 && percent !== latest.current.transparency) {
+      setShowExpanded(true);
       void commit({ ...latest.current, transparency: percent }, false);
     }
   }
-  function endPointer() {
-    if (!dragging.current) return;
-    dragging.current = false;
-    if (latest.current !== previousCommit.current) {
+  function endPointer(field) {
+    if (dragging.current !== field) return;
+    dragging.current = null;
+    setIsDragging(false);
+    if (!sameAppearance(latest.current, previousCommit.current)) {
       void commit(latest.current);
     }
   }
@@ -254,19 +286,21 @@ export default function Appearance({ state, run, saved, failed }) {
   }
 
   return (
-    <>
-      <div className="appearance-preview">
+    <div className="appearance-page" data-orientation={vertical ? "vertical" : "horizontal"}>
+      <div className="appearance-stage">
         <DockPreview
           state={state}
           style={style}
           expanded={showExpanded}
+          dragging={isDragging}
           wallpaper={wallpaper}
           onToggleExpanded={setShowExpanded}
           onWallpaper={setWallpaper}
         />
       </div>
 
-      <section className="section-block">
+      <div className="appearance-controls">
+      <section className="section-block first-block">
         <div className="section-head">
           <div className="section-heading">
             <h2>{t("停靠与唤出", "Dock & trigger")}</h2>
@@ -330,14 +364,20 @@ export default function Appearance({ state, run, saved, failed }) {
               <button
                 type="button"
                 aria-pressed={state.dock.mode === "autoHide"}
-                onClick={() => run({ type: "dockMode", mode: "autoHide" })}
+                onClick={() => {
+                  setShowExpanded(false);
+                  run({ type: "dockMode", mode: "autoHide" });
+                }}
               >
                 {t("自动隐藏", "Auto-hide")}
               </button>
               <button
                 type="button"
                 aria-pressed={state.dock.mode === "alwaysVisible"}
-                onClick={() => run({ type: "dockMode", mode: "alwaysVisible" })}
+                onClick={() => {
+                  setShowExpanded(false);
+                  run({ type: "dockMode", mode: "alwaysVisible" });
+                }}
               >
                 {t("常驻显示", "Always visible")}
               </button>
@@ -418,14 +458,20 @@ export default function Appearance({ state, run, saved, failed }) {
               <button
                 type="button"
                 aria-pressed={style.frosted}
-                onClick={() => void commit({ ...latest.current, frosted: true })}
+                onClick={() => {
+                  setShowExpanded(true);
+                  void commit({ ...latest.current, frosted: true });
+                }}
               >
                 {t("毛玻璃", "Frosted")}
               </button>
               <button
                 type="button"
                 aria-pressed={!style.frosted}
-                onClick={() => void commit({ ...latest.current, frosted: false })}
+                onClick={() => {
+                  setShowExpanded(true);
+                  void commit({ ...latest.current, frosted: false });
+                }}
               >
                 {t("通透", "Clear")}
               </button>
@@ -462,12 +508,15 @@ export default function Appearance({ state, run, saved, failed }) {
               max={100}
               step={1}
               value={[style.transparency]}
-              onPointerDownCapture={() => { dragging.current = true; }}
+              onPointerDownCapture={() => startDrag("transparency")}
               onValueChange={([percent]) => preview("transparency", percent)}
-              onValueCommit={([percent]) => void commit({ ...latest.current, transparency: percent })}
-              onPointerCancel={endPointer}
-              onLostPointerCapture={endPointer}
-              onBlur={endPointer}
+              onValueCommit={([percent]) => {
+                setShowExpanded(true);
+                void commit({ ...latest.current, transparency: percent });
+              }}
+              onPointerCancel={() => endPointer("transparency")}
+              onLostPointerCapture={() => endPointer("transparency")}
+              onBlur={() => endPointer("transparency")}
             >
               <Slider.Track className="slider-track">
                 <Slider.Range className="slider-range" />
@@ -483,7 +532,7 @@ export default function Appearance({ state, run, saved, failed }) {
         </div>
       </section>
 
-      <section className="section-block">
+      <section className="section-block" ref={advancedRef}>
         <div className="section-head">
           <div className="section-heading">
             <h2>{t("高级尺寸与圆角", "Advanced spacing & radius")}</h2>
@@ -492,7 +541,14 @@ export default function Appearance({ state, run, saved, failed }) {
             type="button"
             className="ghost-btn"
             aria-expanded={showAdvanced}
-            onClick={() => setShowAdvanced(v => !v)}
+            onClick={() => {
+              const next = !showAdvanced;
+              setShowAdvanced(next);
+              if (next) {
+                setShowExpanded(true);
+                requestAnimationFrame(() => advancedRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+              }
+            }}
           >
             <span>{showAdvanced ? t("收起微调", "Hide") : t("展开微调", "Customize")}</span>
             <Icon name={showAdvanced ? "up" : "down"} />
@@ -520,15 +576,15 @@ export default function Appearance({ state, run, saved, failed }) {
                     max={max}
                     step={1}
                     value={[value]}
-                    onPointerDownCapture={() => {
-                      dragging.current = true;
-                      setShowExpanded(true);
-                    }}
+                    onPointerDownCapture={() => startDrag(field)}
                     onValueChange={([v]) => preview(field, v)}
-                    onValueCommit={([v]) => void commit({ ...latest.current, [field]: v })}
-                    onPointerCancel={endPointer}
-                    onLostPointerCapture={endPointer}
-                    onBlur={endPointer}
+                    onValueCommit={([v]) => {
+                      setShowExpanded(true);
+                      void commit({ ...latest.current, [field]: v });
+                    }}
+                    onPointerCancel={() => endPointer(field)}
+                    onLostPointerCapture={() => endPointer(field)}
+                    onBlur={() => endPointer(field)}
                   >
                     <Slider.Track className="slider-track">
                       <Slider.Range className="slider-range" />
@@ -545,6 +601,7 @@ export default function Appearance({ state, run, saved, failed }) {
           </div>
         )}
       </section>
-    </>
+      </div>
+    </div>
   );
 }
