@@ -1,0 +1,2326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>危险流浪者大战哥斯拉</title>
+  <style>
+  /* Layout: full-viewport edge-to-edge 3D miniature diorama canvas with zero UI chrome */
+  :root {
+    --bg: #0c1320;
+    --bg-deep: #070b14;
+    --fg: #dce8f5;
+    --accent-warm: #ff8c24;
+    --accent-cool: #1ee6ff;
+    --ink: #0a101d;
+    --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
+    --font-body: system-ui, -apple-system, "Segoe UI", sans-serif;
+    color-scheme: dark;
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+
+  #stage {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: radial-gradient(circle at 50% 44%, #18273e 0%, var(--bg) 58%, var(--bg-deep) 100%);
+    cursor: grab;
+  }
+
+  #stage:active {
+    cursor: grabbing;
+  }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';s.onload=function(){if(window.__bootDiorama)window.__bootDiorama();};document.head.appendChild(s);"></script>
+  <script>
+window.__bootDiorama = function () {
+  if (window.__dioramaBooted) return;
+  window.__dioramaBooted = true;
+  'use strict';
+
+  const canvas = document.getElementById('stage');
+  if (!canvas || typeof THREE === 'undefined') return;
+
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motionScale = reducedMotion ? 0.3 : 1.0;
+
+  // =========================================================================
+  // 1. RENDERER, SCENE, CAMERA & SMOOTH ORBIT CONTROLS
+  // =========================================================================
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+    powerPreference: 'high-performance'
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0d1626);
+  scene.fog = new THREE.FogExp2(0x101c30, 0.0145);
+
+  const camera = new THREE.PerspectiveCamera(37, window.innerWidth / window.innerHeight, 0.2, 160);
+
+  // Custom inertia-damped 3D collectible turntable orbit controller (zero UI)
+  const orbit = {
+    target: new THREE.Vector3(0.0, 2.75, 0.0),
+    desiredTarget: new THREE.Vector3(0.0, 2.75, 0.0),
+    defaultTarget: new THREE.Vector3(0.0, 2.75, 0.0),
+    theta: 0.20,
+    desiredTheta: 0.20,
+    defaultTheta: 0.20,
+    phi: 1.13,
+    desiredPhi: 1.13,
+    defaultPhi: 1.13,
+    radius: 23.8,
+    desiredRadius: 23.8,
+    defaultRadius: 23.8,
+    minRadius: 10.5,
+    maxRadius: 38.0,
+    minPhi: 0.22,
+    maxPhi: 1.49,
+    damping: 0.10,
+    dragging: false,
+    panning: false,
+    lastX: 0,
+    lastY: 0,
+    pointers: new Map(),
+    lastPinchDist: 0,
+    lastTapTime: 0
+  };
+
+  function updateCameraImmediate() {
+    const sinPhi = Math.sin(orbit.phi);
+    camera.position.set(
+      orbit.target.x + orbit.radius * sinPhi * Math.sin(orbit.theta),
+      orbit.target.y + orbit.radius * Math.cos(orbit.phi),
+      orbit.target.z + orbit.radius * sinPhi * Math.cos(orbit.theta)
+    );
+    camera.lookAt(orbit.target);
+  }
+  updateCameraImmediate();
+
+  function panBy(dx, dy) {
+    const scale = orbit.radius * 0.00115;
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
+    orbit.desiredTarget.addScaledVector(right, -dx * scale);
+    orbit.desiredTarget.addScaledVector(up, dy * scale);
+    orbit.desiredTarget.x = THREE.MathUtils.clamp(orbit.desiredTarget.x, -5.5, 5.5);
+    orbit.desiredTarget.y = THREE.MathUtils.clamp(orbit.desiredTarget.y, -0.5, 6.8);
+    orbit.desiredTarget.z = THREE.MathUtils.clamp(orbit.desiredTarget.z, -5.5, 5.5);
+  }
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    orbit.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (orbit.pointers.size === 1) {
+      const now = performance.now();
+      if (now - orbit.lastTapTime < 280) {
+        orbit.desiredTheta = orbit.defaultTheta;
+        orbit.desiredPhi = orbit.defaultPhi;
+        orbit.desiredRadius = orbit.defaultRadius;
+        orbit.desiredTarget.copy(orbit.defaultTarget);
+      }
+      orbit.lastTapTime = now;
+      orbit.dragging = true;
+      orbit.panning = (e.button === 2 || e.shiftKey);
+      orbit.lastX = e.clientX;
+      orbit.lastY = e.clientY;
+    } else if (orbit.pointers.size === 2) {
+      const pts = Array.from(orbit.pointers.values());
+      orbit.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      orbit.lastX = (pts[0].x + pts[1].x) * 0.5;
+      orbit.lastY = (pts[0].y + pts[1].y) * 0.5;
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!orbit.pointers.has(e.pointerId)) return;
+    orbit.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (orbit.pointers.size === 1 && orbit.dragging) {
+      const dx = e.clientX - orbit.lastX;
+      const dy = e.clientY - orbit.lastY;
+      orbit.lastX = e.clientX;
+      orbit.lastY = e.clientY;
+      if (orbit.panning) {
+        panBy(dx, dy);
+      } else {
+        orbit.desiredTheta -= dx * 0.0065;
+        orbit.desiredPhi = THREE.MathUtils.clamp(orbit.desiredPhi - dy * 0.0058, orbit.minPhi, orbit.maxPhi);
+      }
+    } else if (orbit.pointers.size === 2) {
+      const pts = Array.from(orbit.pointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const midX = (pts[0].x + pts[1].x) * 0.5;
+      const midY = (pts[0].y + pts[1].y) * 0.5;
+      if (orbit.lastPinchDist > 0) {
+        const delta = (orbit.lastPinchDist - dist) * 0.045;
+        orbit.desiredRadius = THREE.MathUtils.clamp(orbit.desiredRadius + delta, orbit.minRadius, orbit.maxRadius);
+      }
+      panBy(midX - orbit.lastX, midY - orbit.lastY);
+      orbit.lastPinchDist = dist;
+      orbit.lastX = midX;
+      orbit.lastY = midY;
+    }
+  });
+
+  function releasePointer(e) {
+    orbit.pointers.delete(e.pointerId);
+    if (orbit.pointers.size === 0) {
+      orbit.dragging = false;
+      orbit.panning = false;
+      orbit.lastPinchDist = 0;
+    } else if (orbit.pointers.size === 1) {
+      const pt = Array.from(orbit.pointers.values())[0];
+      orbit.lastX = pt.x;
+      orbit.lastY = pt.y;
+      orbit.lastPinchDist = 0;
+    }
+  }
+  canvas.addEventListener('pointerup', releasePointer);
+  canvas.addEventListener('pointercancel', releasePointer);
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const zoomStep = Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY) * 0.015, 2.6);
+    orbit.desiredRadius = THREE.MathUtils.clamp(orbit.desiredRadius + zoomStep, orbit.minRadius, orbit.maxRadius);
+  }, { passive: false });
+
+  function onResize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    camera.aspect = w / h;
+    // Slightly pull back on portrait/phone screens so the square diorama stays framed cleanly
+    const aspectBoost = w < h ? THREE.MathUtils.clamp((h / w - 1) * 6.5, 0, 8.5) : 0;
+    orbit.defaultRadius = 23.8 + aspectBoost;
+    orbit.maxRadius = 38.0 + aspectBoost;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+  }
+  window.addEventListener('resize', onResize);
+  onResize();
+  orbit.radius = orbit.desiredRadius = orbit.defaultRadius;
+  updateCameraImmediate();
+
+  // =========================================================================
+  // 2. CEL-SHADING (三渲二) MATERIALS, TEXTURES & SMOOTH-NORMAL INK OUTLINES
+  // =========================================================================
+  function createToonGradient(stops) {
+    const data = new Uint8Array(stops.length * 4);
+    for (let i = 0; i < stops.length; i++) {
+      const v = Math.round(stops[i] * 255);
+      data[i * 4] = v;
+      data[i * 4 + 1] = v;
+      data[i * 4 + 2] = v;
+      data[i * 4 + 3] = 255;
+    }
+    const tex = new THREE.DataTexture(data, stops.length, 1, THREE.RGBAFormat);
+    tex.minFilter = THREE.NearestFilter;
+    tex.magFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  const toonGrad3 = createToonGradient([0.28, 0.66, 1.0]);
+  const toonGrad4 = createToonGradient([0.22, 0.50, 0.78, 1.0]);
+  const toonGradSoft = createToonGradient([0.34, 0.72, 1.0]);
+
+  function toonMat(color, opts = {}) {
+    return new THREE.MeshToonMaterial({
+      color,
+      gradientMap: opts.grad || toonGrad3,
+      emissive: opts.emissive !== undefined ? opts.emissive : 0x000000,
+      emissiveIntensity: opts.emissiveIntensity !== undefined ? opts.emissiveIntensity : 1.0,
+      map: opts.map || null,
+      transparent: !!opts.transparent,
+      opacity: opts.opacity !== undefined ? opts.opacity : 1.0,
+      side: opts.side || THREE.FrontSide
+    });
+  }
+
+  // Procedural Anime Panel-Line & Hazard Stripe Textures
+  function createHazardTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#e89d24';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = '#18202c';
+    for (let i = -256; i < 512; i += 48) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 24, 0);
+      ctx.lineTo(i + 24 - 160, 256);
+      ctx.lineTo(i - 160, 256);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Thin mecha panel seam border
+    ctx.strokeStyle = '#101824';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, 248, 248);
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  }
+
+  function createMechaArmorTexture(baseHex, lineHex, accentHex) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 256, 256);
+    // Clean cel panel seams
+    ctx.strokeStyle = lineHex;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, 240, 240);
+    ctx.beginPath();
+    ctx.moveTo(8, 130); ctx.lineTo(248, 130);
+    ctx.moveTo(128, 8); ctx.lineTo(128, 130);
+    ctx.stroke();
+    // Rivet dots & subtle warning stencil bar
+    ctx.fillStyle = lineHex;
+    [[22, 22], [234, 22], [22, 114], [234, 114], [22, 234], [234, 234]].forEach(([x, y]) => {
+      ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+    });
+    if (accentHex) {
+      ctx.fillStyle = accentHex;
+      ctx.fillRect(28, 150, 74, 14);
+      ctx.fillStyle = '#d9e7f5';
+      ctx.fillRect(28, 174, 48, 6);
+      ctx.fillRect(84, 174, 22, 6);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function createKaijuScaleTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#252c38';
+    ctx.fillRect(0, 0, 256, 256);
+    // Stylized anime reptilian scute bands
+    for (let row = 0; row < 12; row++) {
+      const y = row * 22;
+      const offset = (row % 2) * 14;
+      for (let col = -1; col < 10; col++) {
+        const x = col * 28 + offset;
+        ctx.fillStyle = ((row + col) % 3 === 0) ? '#2f3847' : '#212733';
+        ctx.beginPath();
+        ctx.moveTo(x + 14, y + 2);
+        ctx.lineTo(x + 26, y + 10);
+        ctx.lineTo(x + 22, y + 20);
+        ctx.lineTo(x + 6, y + 20);
+        ctx.lineTo(x + 2, y + 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#121620';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    return tex;
+  }
+
+  function createSoftGlowTexture(innerRGBA, midRGBA, outerRGBA) {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+    g.addColorStop(0.0, innerRGBA);
+    g.addColorStop(0.32, midRGBA);
+    g.addColorStop(1.0, outerRGBA);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function createRotorBlurTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 256, 256);
+    // Concentric translucent sweep disc
+    const rg = ctx.createRadialGradient(128, 128, 10, 128, 128, 122);
+    rg.addColorStop(0.0, 'rgba(200, 224, 248, 0.30)');
+    rg.addColorStop(0.75, 'rgba(180, 212, 240, 0.14)');
+    rg.addColorStop(0.92, 'rgba(220, 240, 255, 0.34)');
+    rg.addColorStop(1.0, 'rgba(220, 240, 255, 0.0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(128, 128, 122, 0, Math.PI * 2);
+    ctx.fill();
+    // 4 smeared anime motion-blur blade wedges
+    for (let i = 0; i < 4; i++) {
+      const a0 = (i * Math.PI) / 2;
+      ctx.fillStyle = 'rgba(215, 236, 255, 0.42)';
+      ctx.beginPath();
+      ctx.moveTo(128, 128);
+      ctx.arc(128, 128, 120, a0, a0 + 0.36);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function createContainerTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#b94932';
+    ctx.fillRect(0, 0, 256, 128);
+    // Corrugated vertical ribs
+    for (let x = 8; x < 248; x += 14) {
+      ctx.fillStyle = '#993825';
+      ctx.fillRect(x, 10, 6, 108);
+      ctx.fillStyle = '#cf5c44';
+      ctx.fillRect(x + 6, 10, 3, 108);
+    }
+    ctx.strokeStyle = '#1b1d24';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, 250, 122);
+    // Crisp white cargo stripe
+    ctx.fillStyle = '#e7edf5';
+    ctx.fillRect(18, 42, 74, 14);
+    ctx.fillRect(18, 64, 44, 8);
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  const hazardTex = createHazardTexture();
+  const mechaChestTex = createMechaArmorTexture('#3b5f8c', '#142033', '#f29f24');
+  const mechaLimbTex = createMechaArmorTexture('#34557e', '#131f30', null);
+  const kaijuScaleTex = createKaijuScaleTexture();
+  const warmGlowTex = createSoftGlowTexture('rgba(255,248,215,1)', 'rgba(255,148,38,0.58)', 'rgba(255,90,10,0)');
+  const cyanGlowTex = createSoftGlowTexture('rgba(235,255,255,1)', 'rgba(32,226,255,0.56)', 'rgba(10,130,255,0)');
+  const steamTex = createSoftGlowTexture('rgba(232,244,255,0.75)', 'rgba(196,220,242,0.34)', 'rgba(180,210,235,0)');
+  const rotorBlurTex = createRotorBlurTexture();
+  const containerTex = createContainerTexture();
+
+  // Smooth-normal inverted-hull cel outline (crisp Japanese ink line, zero sharp-corner splits)
+  const OUTLINE_VERTEX = `
+    attribute vec3 aSmoothNormal;
+    uniform float uThickness;
+    void main() {
+      vec3 pos = position + aSmoothNormal * uThickness;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+    }
+  `;
+  const OUTLINE_FRAGMENT = `
+    uniform vec3 uColor;
+    void main() {
+      gl_FragColor = vec4(uColor, 1.0);
+    }
+  `;
+
+  function buildOutlineMesh(geometry, thickness, colorHex) {
+    const geom = geometry.clone();
+    const pos = geom.attributes.position;
+    const norm = geom.attributes.normal;
+    if (!pos || !norm) return null;
+
+    const map = new Map();
+    const keys = new Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      const k = `${Math.round(pos.getX(i) * 500)},${Math.round(pos.getY(i) * 500)},${Math.round(pos.getZ(i) * 500)}`;
+      keys[i] = k;
+      let acc = map.get(k);
+      if (!acc) {
+        acc = [0, 0, 0];
+        map.set(k, acc);
+      }
+      acc[0] += norm.getX(i);
+      acc[1] += norm.getY(i);
+      acc[2] += norm.getZ(i);
+    }
+    const smooth = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const acc = map.get(keys[i]);
+      const len = Math.hypot(acc[0], acc[1], acc[2]) || 1.0;
+      smooth[i * 3] = acc[0] / len;
+      smooth[i * 3 + 1] = acc[1] / len;
+      smooth[i * 3 + 2] = acc[2] / len;
+    }
+    geom.setAttribute('aSmoothNormal', new THREE.BufferAttribute(smooth, 3));
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(colorHex !== undefined ? colorHex : 0x090f1c) },
+        uThickness: { value: thickness !== undefined ? thickness : 0.042 }
+      },
+      vertexShader: OUTLINE_VERTEX,
+      fragmentShader: OUTLINE_FRAGMENT,
+      side: THREE.BackSide,
+      depthWrite: true
+    });
+    const outline = new THREE.Mesh(geom, mat);
+    outline.castShadow = false;
+    outline.receiveShadow = false;
+    return outline;
+  }
+
+  function addMesh(parent, geometry, material, opts = {}) {
+    const mesh = new THREE.Mesh(geometry, material);
+    if (opts.pos) mesh.position.set(opts.pos[0], opts.pos[1], opts.pos[2]);
+    if (opts.rot) mesh.rotation.set(opts.rot[0], opts.rot[1], opts.rot[2]);
+    if (opts.scale) mesh.scale.set(opts.scale[0], opts.scale[1], opts.scale[2]);
+    mesh.castShadow = opts.castShadow !== undefined ? opts.castShadow : true;
+    mesh.receiveShadow = opts.receiveShadow !== undefined ? opts.receiveShadow : true;
+    if (opts.outline !== false) {
+      const thickness = opts.outlineWidth !== undefined ? opts.outlineWidth : 0.038;
+      const out = buildOutlineMesh(geometry, thickness, opts.outlineColor);
+      if (out) mesh.add(out);
+    }
+    parent.add(mesh);
+    return mesh;
+  }
+
+  // Helper: Extruded beveled polygon centered on Z
+  function createExtrudedShape(points, depth, bevel = 0.04) {
+    const shape = new THREE.Shape();
+    shape.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) shape.lineTo(points[i][0], points[i][1]);
+    shape.closePath();
+    const geom = new THREE.ExtrudeGeometry(shape, {
+      depth,
+      bevelEnabled: bevel > 0,
+      bevelThickness: bevel,
+      bevelSize: bevel,
+      bevelSegments: 1,
+      curveSegments: 6
+    });
+    geom.translate(0, 0, -depth * 0.5);
+    geom.computeVertexNormals();
+    return geom;
+  }
+
+  // Helper: Tapered organic tube along a CatmullRomCurve3 (for Godzilla tail & wave ribbons)
+  function createTaperedTube(curve, tubularSegs, radialSegs, radiusFn, flattenY = 1.0) {
+    const frames = curve.computeFrenetFrames(tubularSegs, false);
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const indices = [];
+
+    const p = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    const v = new THREE.Vector3();
+
+    for (let i = 0; i <= tubularSegs; i++) {
+      const t = i / tubularSegs;
+      curve.getPointAt(t, p);
+      const N = frames.normals[i];
+      const B = frames.binormals[i];
+      const r = radiusFn(t);
+
+      for (let j = 0; j <= radialSegs; j++) {
+        const theta = (j / radialSegs) * Math.PI * 2;
+        const cos = Math.cos(theta);
+        const sin = Math.sin(theta) * flattenY;
+        n.set(
+          cos * N.x + sin * B.x,
+          cos * N.y + sin * B.y,
+          cos * N.z + sin * B.z
+        ).normalize();
+        v.copy(p).addScaledVector(n, r);
+        positions.push(v.x, v.y, v.z);
+        normals.push(n.x, n.y, n.z);
+        uvs.push(t * 4, j / radialSegs);
+      }
+    }
+
+    const ring = radialSegs + 1;
+    for (let i = 0; i < tubularSegs; i++) {
+      for (let j = 0; j < radialSegs; j++) {
+        const a = i * ring + j;
+        const b = (i + 1) * ring + j;
+        const c = (i + 1) * ring + (j + 1);
+        const d = i * ring + (j + 1);
+        indices.push(a, b, d);
+        indices.push(b, c, d);
+      }
+    }
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geom.setIndex(indices);
+    geom.computeVertexNormals();
+    return geom;
+  }
+
+  // =========================================================================
+  // 3. LIGHTING: STORMY MOONLIGHT + WARM ORANGE REACTOR vs COOL CYAN ATOMIC
+  // =========================================================================
+  const hemiLight = new THREE.HemisphereLight(0x6d93c4, 0x101c2e, 0.82);
+  scene.add(hemiLight);
+
+  // Crisp anime key moonlight from upper front-left
+  const keyLight = new THREE.DirectionalLight(0xbcd8ff, 1.25);
+  keyLight.position.set(-10, 17, 12);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(1024, 1024);
+  keyLight.shadow.camera.near = 2;
+  keyLight.shadow.camera.far = 42;
+  const sc = 11.5;
+  keyLight.shadow.camera.left = -sc;
+  keyLight.shadow.camera.right = sc;
+  keyLight.shadow.camera.top = sc;
+  keyLight.shadow.camera.bottom = -sc;
+  keyLight.shadow.bias = -0.0012;
+  scene.add(keyLight);
+
+  // Cool storm back-rim directional light to carve silhouettes
+  const rimLight = new THREE.DirectionalLight(0x5da4e8, 0.72);
+  rimLight.position.set(12, 10, -14);
+  scene.add(rimLight);
+
+  // Warm orange reactor point light (Gipsy Danger chest)
+  const reactorLight = new THREE.PointLight(0xff8a20, 3.6, 13.5, 1.5);
+  reactorLight.position.set(-1.95, 3.55, 1.15);
+  scene.add(reactorLight);
+
+  // Cool cyan atomic point light (Godzilla spines & roaring maw)
+  const atomicLight = new THREE.PointLight(0x1ce6ff, 3.4, 14.5, 1.45);
+  atomicLight.position.set(2.3, 4.4, -0.5);
+  scene.add(atomicLight);
+
+  // Claw-vs-armor impact clash spark light
+  const clashLight = new THREE.PointLight(0xffcb66, 2.2, 6.5, 1.8);
+  clashLight.position.set(-0.28, 3.72, 0.42);
+  scene.add(clashLight);
+
+  // Distant cold-white storm lightning flash light
+  const lightningLight = new THREE.DirectionalLight(0xd9eeff, 0.0);
+  lightningLight.position.set(-16, 18, -18);
+  scene.add(lightningLight);
+
+  // =========================================================================
+  // 4. SHARED WAVE FUNCTION & SQUARE DEEP-SEA SLICE BASE
+  // =========================================================================
+  const BASE_HALF = 8.0;
+  const BASE_SIZE = BASE_HALF * 2.0;
+  const SEA_DEPTH = 3.1;
+
+  // Deterministic stormy ocean heightfield shared by top water, 4 cutaway walls, & debris
+  function getWaveHeight(x, z, t) {
+    // Primary storm swells rolling diagonally across the square slice
+    let h = Math.sin(x * 0.46 + z * 0.28 + t * 1.95) * 0.30;
+    h += Math.cos(x * 0.28 - z * 0.52 + t * 1.48) * 0.22;
+    h += Math.sin(x * 0.92 - z * 0.78 - t * 2.65) * 0.10;
+    h += Math.cos(x * 1.35 + z * 1.15 + t * 3.1) * 0.05;
+
+    // Dramatic swell pushed up around Gipsy Danger's feet
+    const dg = Math.hypot(x + 2.45, z - 0.58);
+    h += Math.sin(dg * 2.8 - t * 3.8) * Math.exp(-dg * 0.36) * 0.18;
+
+    // Surging swell around Godzilla's heavy wading stance
+    const dz = Math.hypot(x - 2.35, z + 0.45);
+    h += Math.sin(dz * 2.5 - t * 3.4) * Math.exp(-dz * 0.32) * 0.22;
+
+    // Raised crest ridge along Godzilla's tail sweep arc on the right-front quadrant
+    const dt = Math.hypot(x - 4.8, z - 2.3);
+    h += Math.exp(-dt * dt * 0.14) * (0.48 + 0.08 * Math.sin(t * 3.5 + dt * 2.0));
+
+    return h;
+  }
+
+  const diorama = new THREE.Group();
+  scene.add(diorama);
+
+  // --- 4A. Collectible Diorama Plinth / Stepped Obsidian Rim ---
+  const plinthMat = toonMat(0x161d2b, { grad: toonGrad3 });
+  const plinthTrimMat = toonMat(0x3a4a63, { grad: toonGrad3 });
+  addMesh(diorama, new THREE.BoxGeometry(BASE_SIZE + 0.55, 0.34, BASE_SIZE + 0.55), plinthMat, {
+    pos: [0, -SEA_DEPTH - 0.28, 0],
+    outlineWidth: 0.045
+  });
+  addMesh(diorama, new THREE.BoxGeometry(BASE_SIZE + 0.22, 0.12, BASE_SIZE + 0.22), plinthTrimMat, {
+    pos: [0, -SEA_DEPTH - 0.06, 0],
+    outlineWidth: 0.028
+  });
+
+  // --- 4B. Submerged Abyssal Seafloor & Sunken Detail Inside Slice ---
+  const seabedGroup = new THREE.Group();
+  diorama.add(seabedGroup);
+  const seabedMat = toonMat(0x0d1828, { grad: toonGrad3 });
+  const rockMat = toonMat(0x162438, { grad: toonGrad3 });
+  addMesh(seabedGroup, new THREE.BoxGeometry(BASE_SIZE - 0.06, 0.45, BASE_SIZE - 0.06), seabedMat, {
+    pos: [0, -SEA_DEPTH + 0.22, 0],
+    outline: false
+  });
+  // Basalt ridges visible near cutaway edges
+  const rockConfigs = [
+    [-5.6, -2.55, 5.4, 2.6, 1.1, 2.2, 0.3],
+    [5.8, -2.5, -5.2, 2.8, 1.2, 2.4, -0.5],
+    [-6.2, -2.6, -4.8, 2.1, 0.9, 1.8, 0.8],
+    [5.4, -2.6, 5.8, 2.4, 0.85, 2.0, 0.2]
+  ];
+  rockConfigs.forEach(([x, y, z, sx, sy, sz, ry]) => {
+    const g = new THREE.DodecahedronGeometry(1.0, 0);
+    g.scale(sx, sy, sz);
+    addMesh(seabedGroup, g, rockMat, { pos: [x, y, z], rot: [0, ry, 0], outlineWidth: 0.03 });
+  });
+
+  // --- 4C. Animated Top Ocean Surface (Cel-Shaded Anime Storm Water Shader) ---
+  const WATER_SEG = 68;
+  const waterGeo = new THREE.PlaneGeometry(BASE_SIZE, BASE_SIZE, WATER_SEG, WATER_SEG);
+  waterGeo.rotateX(-Math.PI / 2);
+
+  const waterUniforms = {
+    uTime: { value: 0 },
+    uLightDir: { value: new THREE.Vector3(-0.5, 0.85, 0.55).normalize() },
+    uReactorPos: { value: new THREE.Vector3(-2.0, 3.5, 1.1) },
+    uReactorInt: { value: 1.0 },
+    uAtomicPos: { value: new THREE.Vector3(2.3, 4.3, -0.5) },
+    uAtomicInt: { value: 1.0 },
+    uLightning: { value: 0.0 }
+  };
+
+  const waterMat = new THREE.ShaderMaterial({
+    uniforms: waterUniforms,
+    vertexShader: `
+      varying vec3 vWorldPos;
+      varying vec3 vNormal;
+      varying float vHeight;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        vHeight = position.y;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uLightDir;
+      uniform vec3 uReactorPos;
+      uniform float uReactorInt;
+      uniform vec3 uAtomicPos;
+      uniform float uAtomicInt;
+      uniform float uLightning;
+
+      varying vec3 vWorldPos;
+      varying vec3 vNormal;
+      varying float vHeight;
+
+      void main() {
+        vec3 N = normalize(vNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+
+        // Stepped cel-shaded storm ocean palette
+        float ndl = max(dot(N, uLightDir), 0.0);
+        vec3 colDeep = vec3(0.055, 0.145, 0.265);
+        vec3 colMid  = vec3(0.115, 0.305, 0.475);
+        vec3 colLite = vec3(0.215, 0.515, 0.675);
+
+        float shade = ndl * 0.72 + (vHeight + 0.5) * 0.38;
+        vec3 baseCol = colDeep;
+        if (shade > 0.52) baseCol = colMid;
+        if (shade > 0.78) baseCol = colLite;
+
+        // Crisp anime specular gleam from moonlight
+        vec3 H = normalize(uLightDir + V);
+        float spec = pow(max(dot(N, H), 0.0), 34.0);
+        float specCel = step(0.46, spec);
+        baseCol += vec3(0.46, 0.68, 0.88) * specCel * 0.55;
+
+        // Stylized anime wave-foam crests & wading foam rings
+        float ripplePattern = sin(vWorldPos.x * 2.4 + vWorldPos.z * 1.9 + uTime * 2.4) *
+                              cos(vWorldPos.x * 1.7 - vWorldPos.z * 2.6 - uTime * 1.8);
+        float crestFoam = step(0.42, vHeight + ripplePattern * 0.12);
+
+        // Extra foam around Gipsy Danger, Godzilla & tail sweep
+        float dGipsy = length(vWorldPos.xz - vec2(-2.45, 0.58));
+        float dGodz  = length(vWorldPos.xz - vec2(2.35, -0.45));
+        float dTail  = length(vWorldPos.xz - vec2(4.75, 2.35));
+        float ringG = step(0.72, sin(dGipsy * 4.5 - uTime * 4.2)) * smoothstep(3.4, 0.8, dGipsy);
+        float ringZ = step(0.70, sin(dGodz * 4.0 - uTime * 3.8)) * smoothstep(3.8, 0.9, dGodz);
+        float tailFoam = smoothstep(2.6, 0.7, dTail) * step(0.12, vHeight + 0.18 * ripplePattern);
+
+        // Crisp thin square-edge foam highlight
+        float edgeDist = max(abs(vWorldPos.x), abs(vWorldPos.z));
+        float borderLine = smoothstep(7.72, 7.96, edgeDist) * 0.55;
+
+        float foam = clamp(crestFoam * 0.88 + ringG * 0.72 + ringZ * 0.72 + tailFoam * 0.9 + borderLine, 0.0, 1.0);
+        vec3 foamCol = vec3(0.84, 0.93, 0.99);
+
+        // Warm orange reactor reflection on stormy water
+        vec3 toR = uReactorPos - vWorldPos;
+        float distR = length(toR);
+        vec3 lR = toR / max(distR, 0.001);
+        float attR = 1.0 / (1.0 + 0.065 * distR * distR);
+        float specR = step(0.32, pow(max(dot(N, normalize(lR + V)), 0.0), 16.0));
+        vec3 warmGlow = vec3(1.0, 0.52, 0.14) * (attR * 0.65 + specR * attR * 1.45) * uReactorInt;
+
+        // Cool cyan atomic reflection on stormy water
+        vec3 toA = uAtomicPos - vWorldPos;
+        float distA = length(toA);
+        vec3 lA = toA / max(distA, 0.001);
+        float attA = 1.0 / (1.0 + 0.055 * distA * distA);
+        float specA = step(0.32, pow(max(dot(N, normalize(lA + V)), 0.0), 16.0));
+        vec3 coolGlow = vec3(0.12, 0.88, 1.0) * (attA * 0.62 + specA * attA * 1.38) * uAtomicInt;
+
+        // Fresnel rim & lightning flash
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+        vec3 col = mix(baseCol, foamCol, foam);
+        col += warmGlow + coolGlow;
+        col += vec3(0.22, 0.38, 0.56) * fresnel * 0.35;
+        col += vec3(0.75, 0.88, 1.0) * uLightning * (0.28 + specCel * 0.45);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+
+  const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+  waterMesh.receiveShadow = true;
+  diorama.add(waterMesh);
+
+  // --- 4D. 4 Cleanly Cut Translucent/Cel-Layered Ocean Cross-Section Walls ---
+  const wallUniforms = {
+    uTime: { value: 0 },
+    uLightning: { value: 0 }
+  };
+
+  const wallMat = new THREE.ShaderMaterial({
+    uniforms: wallUniforms,
+    transparent: true,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uLightning;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+
+      void main() {
+        float yNorm = vUv.y; // 0 = bottom, 1 = wave top edge
+        // Cel-shaded ocean depth strata
+        vec3 cAbyss   = vec3(0.045, 0.105, 0.21);
+        vec3 cDeep    = vec3(0.085, 0.215, 0.37);
+        vec3 cMid     = vec3(0.145, 0.375, 0.55);
+        vec3 cSurface = vec3(0.32,  0.69,  0.83);
+        vec3 cFoam    = vec3(0.86,  0.96,  1.00);
+
+        vec3 col = cAbyss;
+        if (yNorm > 0.28) col = cDeep;
+        if (yNorm > 0.62) col = cMid;
+        if (yNorm > 0.89) col = cSurface;
+        if (yNorm > 0.962) col = cFoam;
+
+        // Subtle anime underwater diagonal light shafts
+        float ray = sin(vUv.x * 26.0 + yNorm * 7.0 - uTime * 1.2) * 0.5 + 0.5;
+        float rayMask = step(0.76, ray) * smoothstep(0.25, 0.92, yNorm) * (1.0 - step(0.96, yNorm));
+        col += vec3(0.12, 0.28, 0.38) * rayMask * 0.55;
+
+        // Subtle crisp dark ink outline framing the left, right, and bottom of the cut slice
+        float border = 1.0;
+        if (vUv.x < 0.008 || vUv.x > 0.992 || vUv.y < 0.018) border = 0.22;
+        col *= border;
+
+        col += vec3(0.55, 0.72, 0.92) * uLightning * 0.22;
+        float alpha = mix(0.95, 0.84, smoothstep(0.2, 0.9, yNorm));
+        gl_FragColor = vec4(col, alpha);
+      }
+    `
+  });
+
+  function createSeaWall(side) {
+    // side: 'front' (+Z), 'back' (-Z), 'right' (+X), 'left' (-X)
+    const cols = WATER_SEG;
+    const positions = new Float32Array((cols + 1) * 2 * 3);
+    const uvs = new Float32Array((cols + 1) * 2 * 2);
+    const indices = [];
+
+    for (let i = 0; i <= cols; i++) {
+      const u = i / cols;
+      const coord = -BASE_HALF + u * BASE_SIZE;
+      let x = 0, z = 0;
+      if (side === 'front') { x = coord; z = BASE_HALF; }
+      else if (side === 'back') { x = -coord; z = -BASE_HALF; }
+      else if (side === 'right') { x = BASE_HALF; z = -coord; }
+      else { x = -BASE_HALF; z = coord; }
+
+      // Bottom vertex (index i*2)
+      const bi = i * 2;
+      positions[bi * 3] = x;
+      positions[bi * 3 + 1] = -SEA_DEPTH;
+      positions[bi * 3 + 2] = z;
+      uvs[bi * 2] = u;
+      uvs[bi * 2 + 1] = 0;
+
+      // Top vertex (index i*2 + 1) — updated dynamically with wave height
+      const ti = bi + 1;
+      positions[ti * 3] = x;
+      positions[ti * 3 + 1] = 0;
+      positions[ti * 3 + 2] = z;
+      uvs[ti * 2] = u;
+      uvs[ti * 2 + 1] = 1;
+    }
+
+    for (let i = 0; i < cols; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geom.setIndex(indices);
+    const mesh = new THREE.Mesh(geom, wallMat);
+    mesh.renderOrder = 2;
+    diorama.add(mesh);
+    return { mesh, geom, side };
+  }
+
+  const seaWalls = [
+    createSeaWall('front'),
+    createSeaWall('back'),
+    createSeaWall('right'),
+    createSeaWall('left')
+  ];
+
+  // Crisp ink-line vertical corner edges on the ocean slice
+  const cornerEdgeMat = new THREE.LineBasicMaterial({ color: 0x0a1220 });
+  [[-BASE_HALF, -BASE_HALF], [BASE_HALF, -BASE_HALF], [BASE_HALF, BASE_HALF], [-BASE_HALF, BASE_HALF]].forEach(([cx, cz]) => {
+    const g = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(cx, -SEA_DEPTH, cz),
+      new THREE.Vector3(cx, 0.45, cz)
+    ]);
+    diorama.add(new THREE.Line(g, cornerEdgeMat));
+  });
+
+  function updateOceanGeometry(t) {
+    const pos = waterGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      pos.setY(i, getWaveHeight(x, z, t));
+    }
+    pos.needsUpdate = true;
+    waterGeo.computeVertexNormals();
+
+    for (let w = 0; w < seaWalls.length; w++) {
+      const wp = seaWalls[w].geom.attributes.position;
+      for (let i = 0; i <= WATER_SEG; i++) {
+        const ti = i * 2 + 1;
+        const x = wp.getX(ti);
+        const z = wp.getZ(ti);
+        wp.setY(ti, getWaveHeight(x, z, t));
+      }
+      wp.needsUpdate = true;
+    }
+  }
+  updateOceanGeometry(0);
+
+  // =========================================================================
+  // 5. HERO 1: GIPSY DANGER (危险流浪者) — HALF-CROUCHED COMBAT POSE
+  // =========================================================================
+  const gipsyRoot = new THREE.Group();
+  gipsyRoot.position.set(-2.45, 0.0, 0.58);
+  gipsyRoot.rotation.y = 1.38; // Facing Godzilla while showing chest turbine & front chain sword
+  diorama.add(gipsyRoot);
+
+  // Gipsy Danger Cel Materials
+  const gdBlueArmor = toonMat(0x416898, { map: mechaChestTex, grad: toonGrad3 });
+  const gdBlueLimb  = toonMat(0x3a5f8c, { map: mechaLimbTex, grad: toonGrad3 });
+  const gdBlueDark  = toonMat(0x274060, { grad: toonGrad3 });
+  const gdGunmetal  = toonMat(0x2a3342, { grad: toonGrad3 });
+  const gdSteel     = toonMat(0x7c90a8, { grad: toonGrad4 });
+  const gdHazard    = toonMat(0xffffff, { map: hazardTex, grad: toonGrad3 });
+  const gdWhiteTrim = toonMat(0xdce6f2, { grad: toonGrad3 });
+  const gdOrangeAccent = toonMat(0xf08c22, { grad: toonGrad3 });
+  const gdVisorMat  = toonMat(0xffc94d, { emissive: 0xffa61a, emissiveIntensity: 1.5, grad: toonGradSoft });
+  const gdReactorCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe49c });
+  const gdBladeSteel = toonMat(0x9fb2c8, { grad: toonGrad4 });
+  const gdBladeEdge = new THREE.MeshBasicMaterial({ color: 0xff9b2a });
+  const gdPlasmaCoreMat = new THREE.MeshBasicMaterial({ color: 0xd8f6ff });
+  const gdPlasmaRingMat = new THREE.MeshBasicMaterial({ color: 0x3bd8ff });
+
+  // Pelvis / Waist Assembly (Lowered in half-crouch)
+  const gdPelvis = new THREE.Group();
+  gdPelvis.position.set(0, 2.55, 0);
+  gipsyRoot.add(gdPelvis);
+
+  addMesh(gdPelvis, new THREE.BoxGeometry(1.45, 0.56, 1.02), gdGunmetal, { pos: [0, 0, 0], outlineWidth: 0.036 });
+  // Front armored codpiece & hip skirt plates
+  addMesh(gdPelvis, createExtrudedShape([[-0.38, 0.34], [0.38, 0.34], [0.24, -0.42], [-0.24, -0.42]], 0.32, 0.04), gdBlueArmor, {
+    pos: [0, -0.05, 0.52], rot: [0.12, 0, 0], outlineWidth: 0.035
+  });
+  addMesh(gdPelvis, new THREE.BoxGeometry(0.42, 0.48, 0.72), gdBlueDark, { pos: [-0.82, -0.04, 0.06], rot: [0, 0, 0.18] });
+  addMesh(gdPelvis, new THREE.BoxGeometry(0.42, 0.48, 0.72), gdBlueDark, { pos: [0.82, -0.04, 0.06], rot: [0, 0, -0.18] });
+
+  // --- Gipsy Danger Legs (Wide Planted Half-Crouched Stance) ---
+  function buildMechaLeg(side, thighRot, shinRot, footPos) {
+    const s = side; // -1 right, +1 left
+    const hip = new THREE.Group();
+    hip.position.set(s * 0.72, -0.12, 0.05);
+    hip.rotation.set(thighRot[0], thighRot[1], thighRot[2]);
+    gdPelvis.add(hip);
+
+    // Hip mechanical ball joint
+    addMesh(hip, new THREE.SphereGeometry(0.32, 12, 10), gdGunmetal, { outlineWidth: 0.03 });
+    // Armored Thigh
+    addMesh(hip, new THREE.BoxGeometry(0.68, 1.48, 0.78), gdBlueLimb, { pos: [0, -0.78, 0.04], outlineWidth: 0.038 });
+    // Outer thigh armor bevel & hazard strip
+    addMesh(hip, new THREE.BoxGeometry(0.24, 1.15, 0.56), gdBlueDark, { pos: [s * 0.36, -0.75, 0.02], outlineWidth: 0.03 });
+    addMesh(hip, new THREE.BoxGeometry(0.12, 0.34, 0.44), gdHazard, { pos: [s * 0.45, -0.48, 0.12], outlineWidth: 0.02 });
+    // Rear hydraulic piston
+    addMesh(hip, new THREE.CylinderGeometry(0.09, 0.09, 1.2, 8), gdSteel, { pos: [0, -0.82, -0.44], outlineWidth: 0.022 });
+
+    // Knee Joint & Shin
+    const knee = new THREE.Group();
+    knee.position.set(0, -1.56, 0.05);
+    knee.rotation.set(shinRot[0], shinRot[1], shinRot[2]);
+    hip.add(knee);
+
+    addMesh(knee, new THREE.CylinderGeometry(0.28, 0.28, 0.76, 12), gdGunmetal, { rot: [0, 0, Math.PI / 2], outlineWidth: 0.03 });
+    // Heavy protruding knee guard
+    addMesh(knee, createExtrudedShape([[-0.28, 0.32], [0.28, 0.32], [0.22, -0.34], [-0.22, -0.34]], 0.26, 0.04), gdBlueArmor, {
+      pos: [0, 0.06, 0.46], rot: [-0.15, 0, 0], outlineWidth: 0.032
+    });
+    // Shin Greave
+    addMesh(knee, new THREE.BoxGeometry(0.64, 1.65, 0.74), gdBlueLimb, { pos: [0, -0.88, -0.02], outlineWidth: 0.038 });
+    // Front shin white stripe & calf thruster housing
+    addMesh(knee, new THREE.BoxGeometry(0.26, 0.86, 0.14), gdWhiteTrim, { pos: [0, -0.88, 0.38], outlineWidth: 0.02 });
+    addMesh(knee, new THREE.BoxGeometry(0.46, 0.92, 0.38), gdGunmetal, { pos: [0, -0.72, -0.42], outlineWidth: 0.03 });
+
+    // Heavy Mechanical Foot submerged slightly in churning waves
+    const foot = new THREE.Group();
+    foot.position.set(footPos[0], footPos[1], footPos[2]);
+    knee.add(foot);
+    addMesh(foot, new THREE.BoxGeometry(0.76, 0.34, 1.24), gdGunmetal, { pos: [0, -0.1, 0.18], outlineWidth: 0.036 });
+    addMesh(foot, new THREE.BoxGeometry(0.56, 0.26, 0.52), gdBlueDark, { pos: [0, 0.05, 0.56], rot: [0.22, 0, 0], outlineWidth: 0.03 });
+  }
+
+  // Left leg lunging forward toward Godzilla; Right leg braced strongly back
+  buildMechaLeg(1,  [-0.58, 0.14, 0.12],  [0.74, 0, -0.08], [0, -1.78, 0.06]);
+  buildMechaLeg(-1, [0.34, -0.18, -0.14], [0.58, 0, 0.10],  [0, -1.78, 0.06]);
+
+  // --- Gipsy Danger Torso, Conn-Pod Head & Nuclear Vortex Turbine ---
+  const gdTorso = new THREE.Group();
+  gdTorso.position.set(0, 0.32, 0.04);
+  gdTorso.rotation.set(0.18, -0.14, -0.04); // Dynamic aggressive forward lean & combat twist
+  gdPelvis.add(gdTorso);
+
+  // Articulated abdomen with exposed titanium hydraulic pistons
+  addMesh(gdTorso, new THREE.BoxGeometry(1.16, 0.72, 0.88), gdGunmetal, { pos: [0, 0.34, 0], outlineWidth: 0.034 });
+  [-0.44, 0.44].forEach((px) => {
+    addMesh(gdTorso, new THREE.CylinderGeometry(0.08, 0.08, 0.78, 8), gdSteel, {
+      pos: [px, 0.36, 0.38], rot: [0.1, 0, px > 0 ? -0.15 : 0.15], outlineWidth: 0.02
+    });
+  });
+
+  // Main Heavy Armored Chest Carapace
+  const chestShape = createExtrudedShape([
+    [-1.12, 0.92], [1.12, 0.92],
+    [1.36, 0.34], [0.96, -0.76],
+    [-0.96, -0.76], [-1.36, 0.34]
+  ], 1.24, 0.07);
+  addMesh(gdTorso, chestShape, gdBlueArmor, { pos: [0, 1.42, 0.08], outlineWidth: 0.044 });
+
+  // Upper chest angled pectoral cowls & collar armor
+  [-1, 1].forEach((s) => {
+    addMesh(gdTorso, new THREE.BoxGeometry(0.76, 0.46, 0.56), gdBlueDark, {
+      pos: [s * 0.72, 1.88, 0.46], rot: [0.28, s * -0.18, s * -0.16], outlineWidth: 0.032
+    });
+    // Chest hazard caution stripes
+    addMesh(gdTorso, new THREE.BoxGeometry(0.36, 0.16, 0.12), gdHazard, {
+      pos: [s * 0.74, 1.48, 0.74], rot: [0, s * -0.15, 0], outlineWidth: 0.018
+    });
+    // Dorsal coolant exhaust pods on back
+    addMesh(gdTorso, new THREE.BoxGeometry(0.56, 1.15, 0.64), gdGunmetal, {
+      pos: [s * 0.62, 1.56, -0.72], rot: [-0.22, 0, s * -0.12], outlineWidth: 0.036
+    });
+    addMesh(gdTorso, new THREE.CylinderGeometry(0.18, 0.22, 0.34, 10), gdSteel, {
+      pos: [s * 0.68, 2.22, -0.84], rot: [-0.35, 0, s * -0.14], outlineWidth: 0.024
+    });
+  });
+
+  // --- Nuclear Vortex Turbine (Chest Core with Spinning Blades & Pulsing Glow) ---
+  const turbineGroup = new THREE.Group();
+  turbineGroup.position.set(0, 1.38, 0.78);
+  gdTorso.add(turbineGroup);
+
+  // Beveled armored outer bezel ring
+  addMesh(turbineGroup, new THREE.TorusGeometry(0.45, 0.11, 10, 20), gdSteel, { outlineWidth: 0.03 });
+  addMesh(turbineGroup, new THREE.TorusGeometry(0.53, 0.045, 8, 20), gdOrangeAccent, { pos: [0, 0, -0.02], outlineWidth: 0.02 });
+  // Deep glowing reactor chamber backplate
+  addMesh(turbineGroup, new THREE.CircleGeometry(0.42, 20), gdReactorCoreMat, { pos: [0, 0, -0.06], outline: false, castShadow: false });
+
+  // Animated spinning turbine fan blades
+  const turbineBlades = new THREE.Group();
+  turbineBlades.position.z = 0.01;
+  turbineGroup.add(turbineBlades);
+  const bladeGeo = new THREE.BoxGeometry(0.085, 0.36, 0.045);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const holder = new THREE.Group();
+    holder.rotation.z = a;
+    addMesh(holder, bladeGeo, gdGunmetal, { pos: [0, 0.2, 0], rot: [0.32, 0.25, 0], outlineWidth: 0.012 });
+    turbineBlades.add(holder);
+  }
+  addMesh(turbineBlades, new THREE.CylinderGeometry(0.11, 0.11, 0.12, 12), gdReactorCoreMat, {
+    rot: [Math.PI / 2, 0, 0], outline: false
+  });
+
+  // Volumetric additive reactor halo sprite
+  const reactorHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: warmGlowTex,
+    color: 0xffa633,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  }));
+  reactorHalo.position.set(0, 0, 0.18);
+  reactorHalo.scale.set(2.35, 2.35, 1);
+  turbineGroup.add(reactorHalo);
+
+  // --- Conn-Pod Head ---
+  const gdHead = new THREE.Group();
+  gdHead.position.set(0, 2.36, 0.18);
+  gdHead.rotation.set(-0.08, 0.18, 0); // Looking dead into Godzilla's roaring face
+  gdTorso.add(gdHead);
+
+  addMesh(gdHead, new THREE.CylinderGeometry(0.28, 0.34, 0.34, 10), gdGunmetal, { pos: [0, -0.1, 0], outlineWidth: 0.026 });
+  // Rounded angular helmet dome
+  const headMainGeo = new THREE.BoxGeometry(0.68, 0.62, 0.78);
+  addMesh(gdHead, headMainGeo, gdBlueArmor, { pos: [0, 0.24, 0], outlineWidth: 0.036 });
+  // Swept forehead crest & cheek guards
+  addMesh(gdHead, new THREE.BoxGeometry(0.24, 0.18, 0.72), gdWhiteTrim, { pos: [0, 0.58, -0.02], outlineWidth: 0.022 });
+  // Iconic glowing golden panoramic Conn-Pod visor
+  const visorGeo = new THREE.CylinderGeometry(0.36, 0.34, 0.24, 12, 1, false, -Math.PI * 0.42, Math.PI * 0.84);
+  addMesh(gdHead, visorGeo, gdVisorMat, { pos: [0, 0.25, 0.11], outlineWidth: 0.018, castShadow: false });
+  // Head antenna fins
+  [-1, 1].forEach((s) => {
+    addMesh(gdHead, new THREE.BoxGeometry(0.10, 0.42, 0.16), gdSteel, {
+      pos: [s * 0.38, 0.38, -0.16], rot: [-0.25, 0, s * -0.16], outlineWidth: 0.02
+    });
+  });
+
+  // --- Right Arm: Heavy Pauldron + Extended High-Frequency Chain Sword (高频链剑) ---
+  const gdRightShoulder = new THREE.Group();
+  gdRightShoulder.position.set(-1.55, 1.88, 0.08);
+  gdRightShoulder.rotation.set(-0.32, 0.28, 0.42);
+  gdTorso.add(gdRightShoulder);
+
+  // Exposed mechanical shoulder ball & heavy beveled pauldron
+  addMesh(gdRightShoulder, new THREE.SphereGeometry(0.38, 12, 10), gdGunmetal, { outlineWidth: 0.032 });
+  const pauldronGeo = createExtrudedShape([
+    [-0.58, 0.46], [0.46, 0.56], [0.68, -0.12], [0.34, -0.48], [-0.52, -0.34]
+  ], 1.04, 0.06);
+  addMesh(gdRightShoulder, pauldronGeo, gdBlueArmor, { pos: [-0.14, 0.28, 0], rot: [0, 0, 0.18], outlineWidth: 0.04 });
+  addMesh(gdRightShoulder, new THREE.BoxGeometry(0.42, 0.18, 0.86), gdHazard, { pos: [-0.54, 0.18, 0], rot: [0, 0, 0.22], outlineWidth: 0.02 });
+  // Tiny amber navigation beacon on shoulder
+  addMesh(gdRightShoulder, new THREE.BoxGeometry(0.14, 0.12, 0.14), gdVisorMat, { pos: [-0.18, 0.84, 0.26], outline: false });
+
+  // Upper Right Arm
+  addMesh(gdRightShoulder, new THREE.BoxGeometry(0.54, 1.18, 0.58), gdBlueLimb, { pos: [-0.12, -0.78, 0], outlineWidth: 0.034 });
+  addMesh(gdRightShoulder, new THREE.CylinderGeometry(0.22, 0.22, 0.62, 10), gdGunmetal, {
+    pos: [-0.12, -1.42, 0], rot: [0, 0, Math.PI / 2], outlineWidth: 0.028
+  });
+
+  // Right Forearm & Deployed GD6 Chain Sword
+  const gdRightForearm = new THREE.Group();
+  gdRightForearm.position.set(-0.12, -1.44, 0.04);
+  gdRightForearm.rotation.set(-1.12, -0.18, -0.25); // Thrusting blade boldly forward-upward!
+  gdRightShoulder.add(gdRightForearm);
+
+  addMesh(gdRightForearm, new THREE.BoxGeometry(0.58, 1.24, 0.64), gdBlueArmor, { pos: [0, -0.64, 0], outlineWidth: 0.036 });
+  addMesh(gdRightForearm, new THREE.BoxGeometry(0.22, 0.86, 0.72), gdGunmetal, { pos: [-0.28, -0.66, 0], outlineWidth: 0.026 });
+  // Armored Fist
+  addMesh(gdRightForearm, new THREE.BoxGeometry(0.46, 0.44, 0.48), gdGunmetal, { pos: [0, -1.38, 0.04], outlineWidth: 0.03 });
+
+  // Iconic Segmented High-Frequency Chain Sword protruding along outer gauntlet!
+  const chainSword = new THREE.Group();
+  chainSword.position.set(-0.34, -0.82, 0.08);
+  gdRightForearm.add(chainSword);
+
+  // Sword Emitter Mount
+  addMesh(chainSword, new THREE.BoxGeometry(0.26, 0.56, 0.42), gdSteel, { pos: [0, 0, 0], outlineWidth: 0.025 });
+  // 9 interlocking razor segments tapering to a deadly tip
+  const swordSegments = 9;
+  for (let i = 0; i < swordSegments; i++) {
+    const t = i / (swordSegments - 1);
+    const segY = -0.46 - i * 0.36;
+    const widthZ = THREE.MathUtils.lerp(0.36, 0.14, t);
+    const segShape = createExtrudedShape([
+      [0, 0.17], [widthZ, 0.12], [widthZ * 0.82, -0.16], [0, -0.18]
+    ], 0.08, 0.012);
+    addMesh(chainSword, segShape, gdBladeSteel, {
+      pos: [0, segY, -0.14], rot: [0, Math.PI / 2, 0], outlineWidth: 0.018
+    });
+    // Hot glowing high-frequency cutting edge
+    addMesh(chainSword, new THREE.BoxGeometry(0.045, 0.31, 0.075), gdBladeEdge, {
+      pos: [0, segY, widthZ - 0.13], outline: false, castShadow: false
+    });
+  }
+  // Sharp elongated blade tip
+  const tipShape = createExtrudedShape([[0, 0.14], [0.16, 0.14], [0.02, -0.58]], 0.07, 0.01);
+  addMesh(chainSword, tipShape, gdBladeSteel, {
+    pos: [0, -0.46 - swordSegments * 0.36, -0.14], rot: [0, Math.PI / 2, 0], outlineWidth: 0.018
+  });
+  // Glowing hot edge aura along blade
+  const swordGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: warmGlowTex, color: 0xff8a1f, transparent: true, opacity: 0.48,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  swordGlow.position.set(0, -2.05, 0.15);
+  swordGlow.scale.set(1.1, 3.6, 1);
+  chainSword.add(swordGlow);
+
+  // --- Left Arm: Bracing vs Godzilla Claw + Charging Plasma Caster (等离子炮) ---
+  const gdLeftShoulder = new THREE.Group();
+  gdLeftShoulder.position.set(1.55, 1.88, 0.10);
+  gdLeftShoulder.rotation.set(-0.62, -0.35, -0.26);
+  gdTorso.add(gdLeftShoulder);
+
+  addMesh(gdLeftShoulder, new THREE.SphereGeometry(0.38, 12, 10), gdGunmetal, { outlineWidth: 0.032 });
+  addMesh(gdLeftShoulder, pauldronGeo, gdBlueArmor, { pos: [0.14, 0.28, 0], rot: [0, Math.PI, -0.18], outlineWidth: 0.04 });
+  addMesh(gdLeftShoulder, new THREE.BoxGeometry(0.42, 0.18, 0.86), gdHazard, { pos: [0.54, 0.18, 0], rot: [0, 0, -0.22], outlineWidth: 0.02 });
+  addMesh(gdLeftShoulder, new THREE.BoxGeometry(0.14, 0.12, 0.14), gdVisorMat, { pos: [0.18, 0.84, 0.26], outline: false });
+
+  // Upper Left Arm
+  addMesh(gdLeftShoulder, new THREE.BoxGeometry(0.54, 1.18, 0.58), gdBlueLimb, { pos: [0.12, -0.78, 0], outlineWidth: 0.034 });
+  addMesh(gdLeftShoulder, new THREE.CylinderGeometry(0.22, 0.22, 0.62, 10), gdGunmetal, {
+    pos: [0.12, -1.42, 0], rot: [0, 0, Math.PI / 2], outlineWidth: 0.028
+  });
+
+  // Transformed Plasma Caster Forearm Cannon aimed at Godzilla!
+  const gdLeftForearm = new THREE.Group();
+  gdLeftForearm.position.set(0.12, -1.44, 0.05);
+  gdLeftForearm.rotation.set(-0.92, 0.22, 0.15);
+  gdLeftShoulder.add(gdLeftForearm);
+
+  addMesh(gdLeftForearm, new THREE.CylinderGeometry(0.38, 0.42, 1.25, 10), gdBlueArmor, { pos: [0, -0.66, 0], outlineWidth: 0.036 });
+  // Split cannon cooling vents & glowing plasma chamber slats
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + Math.PI / 4;
+    addMesh(gdLeftForearm, new THREE.BoxGeometry(0.16, 0.88, 0.22), gdSteel, {
+      pos: [Math.cos(a) * 0.36, -0.92, Math.sin(a) * 0.36], rot: [0, -a, 0], outlineWidth: 0.022
+    });
+  }
+  // Glowing plasma nozzle & charging core
+  addMesh(gdLeftForearm, new THREE.TorusGeometry(0.28, 0.06, 8, 16), gdPlasmaRingMat, {
+    pos: [0, -1.32, 0], rot: [Math.PI / 2, 0, 0], outline: false
+  });
+  const plasmaCoreMesh = addMesh(gdLeftForearm, new THREE.SphereGeometry(0.22, 12, 10), gdPlasmaCoreMat, {
+    pos: [0, -1.34, 0], outline: false, castShadow: false
+  });
+  const plasmaGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: cyanGlowTex, color: 0x62e8ff, transparent: true, opacity: 0.85,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  plasmaGlow.position.set(0, -1.42, 0);
+  plasmaGlow.scale.set(1.65, 1.65, 1);
+  gdLeftForearm.add(plasmaGlow);
+
+  // =========================================================================
+  // 6. HERO 2: GODZILLA (哥斯拉) — ROARING, CLAWING & TAIL-SWEEPING
+  // =========================================================================
+  const godzRoot = new THREE.Group();
+  godzRoot.position.set(2.35, 0.0, -0.45);
+  godzRoot.rotation.y = -1.26; // Facing directly into Gipsy Danger, 3/4 toward front viewer
+  diorama.add(godzRoot);
+
+  // Godzilla Cel Materials
+  const gzSkinDark = toonMat(0x252c39, { map: kaijuScaleTex, grad: toonGrad4 });
+  const gzSkinMid  = toonMat(0x2f3848, { map: kaijuScaleTex, grad: toonGrad4 });
+  const gzBellyMat = toonMat(0x414c5e, { grad: toonGrad3 });
+  const gzClawMat  = toonMat(0xcfd9e5, { grad: toonGrad3 });
+  const gzJawInside = toonMat(0x521d2d, { grad: toonGrad3 });
+  const gzEyeMat   = new THREE.MeshBasicMaterial({ color: 0xffc63d });
+  const gzMouthGlowMat = new THREE.MeshBasicMaterial({ color: 0x7ef8ff });
+
+  // Massive Lower Torso / Pelvis / Haunches
+  const gzBody = new THREE.Group();
+  gzBody.position.set(0, 2.25, 0);
+  godzRoot.add(gzBody);
+
+  // Sculpted bulbous heavy kaiju belly & hips
+  const pelvisGeo = new THREE.SphereGeometry(1.52, 16, 14);
+  pelvisGeo.scale(1.06, 1.15, 1.18);
+  addMesh(gzBody, pelvisGeo, gzSkinDark, { pos: [0, 0.05, -0.1], outlineWidth: 0.052 });
+
+  // Broad muscular ribcage leaning aggressively forward
+  const chestGeo = new THREE.SphereGeometry(1.42, 16, 14);
+  chestGeo.scale(1.08, 1.24, 1.05);
+  addMesh(gzBody, chestGeo, gzSkinMid, { pos: [0, 1.48, 0.42], rot: [0.36, 0, 0], outlineWidth: 0.052 });
+
+  // Layered armored pectoral & belly scute plates
+  for (let i = 0; i < 6; i++) {
+    const t = i / 5;
+    const plateW = THREE.MathUtils.lerp(1.45, 1.02, Math.abs(t - 0.45) * 1.4);
+    const plateGeo = new THREE.BoxGeometry(plateW, 0.34, 0.34);
+    addMesh(gzBody, plateGeo, gzBellyMat, {
+      pos: [0, -0.52 + i * 0.44, 1.18 + Math.sin(t * Math.PI) * 0.36],
+      rot: [0.22 - t * 0.28, 0, 0],
+      outlineWidth: 0.026
+    });
+  }
+
+  // --- Godzilla Thick Pillar Legs ---
+  function buildGodzLeg(side, rotY, zOff) {
+    const s = side;
+    const leg = new THREE.Group();
+    leg.position.set(s * 1.15, 0.05, zOff);
+    leg.rotation.set(0, rotY, 0);
+    gzBody.add(leg);
+
+    const thighGeo = new THREE.SphereGeometry(0.92, 14, 12);
+    thighGeo.scale(0.86, 1.22, 1.05);
+    addMesh(leg, thighGeo, gzSkinDark, { pos: [0, -0.42, 0.12], rot: [-0.25, 0, s * -0.12], outlineWidth: 0.048 });
+
+    const calfGeo = new THREE.CylinderGeometry(0.68, 0.56, 1.45, 12);
+    addMesh(leg, calfGeo, gzSkinDark, { pos: [s * 0.12, -1.62, 0.05], rot: [0.16, 0, 0], outlineWidth: 0.045 });
+
+    // Heavy clawed kaiju foot in waves
+    const footGeo = new THREE.CylinderGeometry(0.68, 0.82, 0.52, 10);
+    addMesh(leg, footGeo, gzSkinDark, { pos: [s * 0.14, -2.42, 0.32], outlineWidth: 0.04 });
+    for (let c = -1; c <= 1; c++) {
+      addMesh(leg, new THREE.ConeGeometry(0.16, 0.54, 7), gzClawMat, {
+        pos: [s * 0.14 + c * 0.34, -2.48, 0.92], rot: [1.18, c * 0.2, 0], outlineWidth: 0.022
+      });
+    }
+  }
+  buildGodzLeg(-1, -0.14, -0.25); // Right back-braced leg
+  buildGodzLeg(1,   0.22,  0.42); // Left forward-planted leg
+
+  // --- Godzilla Muscular Ringed Neck & Glowing Gill Slits ---
+  const gzNeck = new THREE.Group();
+  gzNeck.position.set(0, 2.48, 0.92);
+  gzNeck.rotation.set(0.32, 0.10, 0);
+  gzBody.add(gzNeck);
+
+  const gillGlowMats = [];
+  for (let i = 0; i < 4; i++) {
+    const r = THREE.MathUtils.lerp(0.92, 0.64, i / 3);
+    const segGeo = new THREE.CylinderGeometry(r * 0.9, r, 0.52, 12);
+    addMesh(gzNeck, segGeo, gzSkinDark, { pos: [0, i * 0.36, i * 0.14], rot: [0.22, 0, 0], outlineWidth: 0.042 });
+
+    // Glowing cyan atomic gill slits on sides of neck
+    if (i >= 1 && i <= 3) {
+      const gm = new THREE.MeshBasicMaterial({ color: 0x25e8ff });
+      gillGlowMats.push(gm);
+      [-1, 1].forEach((s) => {
+        addMesh(gzNeck, new THREE.BoxGeometry(0.08, 0.24, 0.18), gm, {
+          pos: [s * (r * 0.88), i * 0.36, i * 0.14 + 0.08], rot: [0.2, 0, s * 0.2], outline: false
+        });
+      });
+    }
+  }
+
+  // --- Godzilla Fierce Roaring Head & Atomic Glowing Maw ---
+  const gzHead = new THREE.Group();
+  gzHead.position.set(0, 1.48, 0.64);
+  gzHead.rotation.set(-0.22, 0.08, 0);
+  gzNeck.add(gzHead);
+
+  // Upper Skull & Heavy Reptilian Brow
+  const skullGeo = new THREE.BoxGeometry(0.96, 0.68, 1.24);
+  addMesh(gzHead, skullGeo, gzSkinDark, { pos: [0, 0.26, 0.26], outlineWidth: 0.042 });
+  // Tapered Armored Snout
+  const snoutGeo = createExtrudedShape([
+    [-0.42, 0.26], [0.42, 0.26], [0.34, -0.22], [-0.34, -0.22]
+  ], 0.92, 0.06);
+  addMesh(gzHead, snoutGeo, gzSkinMid, { pos: [0, 0.18, 1.06], rot: [0.06, 0, 0], outlineWidth: 0.036 });
+  // Pronounced angry brow ridges & fierce glowing eyes
+  [-1, 1].forEach((s) => {
+    addMesh(gzHead, new THREE.BoxGeometry(0.28, 0.18, 0.56), gzSkinDark, {
+      pos: [s * 0.42, 0.52, 0.64], rot: [0.12, s * 0.12, s * -0.28], outlineWidth: 0.024
+    });
+    addMesh(gzHead, new THREE.SphereGeometry(0.085, 8, 8), gzEyeMat, {
+      pos: [s * 0.44, 0.36, 0.72], outline: false
+    });
+    // Cheek spikes
+    addMesh(gzHead, new THREE.ConeGeometry(0.12, 0.34, 6), gzSkinDark, {
+      pos: [s * 0.52, 0.12, 0.22], rot: [0, 0, s * -1.1], outlineWidth: 0.02
+    });
+  });
+
+  // Upper fangs
+  for (let i = 0; i < 8; i++) {
+    const a = -0.95 + (i / 7) * 1.9;
+    addMesh(gzHead, new THREE.ConeGeometry(0.045, 0.20, 5), gzClawMat, {
+      pos: [Math.sin(a) * 0.34, -0.06, 0.96 + Math.cos(a) * 0.52], rot: [Math.PI, 0, 0], outline: false
+    });
+  }
+
+  // Wide Open Roaring Lower Jaw
+  const gzLowerJaw = new THREE.Group();
+  gzLowerJaw.position.set(0, -0.08, 0.38);
+  gzLowerJaw.rotation.set(0.68, 0, 0); // Wide furious roar!
+  gzHead.add(gzLowerJaw);
+
+  addMesh(gzLowerJaw, new THREE.BoxGeometry(0.76, 0.26, 1.18), gzSkinDark, { pos: [0, -0.14, 0.58], outlineWidth: 0.034 });
+  addMesh(gzLowerJaw, new THREE.BoxGeometry(0.56, 0.14, 0.92), gzJawInside, { pos: [0, 0.02, 0.56], outline: false });
+  // Lower fangs
+  for (let i = 0; i < 7; i++) {
+    const a = -0.85 + (i / 6) * 1.7;
+    addMesh(gzLowerJaw, new THREE.ConeGeometry(0.042, 0.19, 5), gzClawMat, {
+      pos: [Math.sin(a) * 0.30, 0.09, 0.60 + Math.cos(a) * 0.48], outline: false
+    });
+  }
+
+  // Blazing Atomic Cyan Throat Glow inside Roaring Maw
+  addMesh(gzHead, new THREE.SphereGeometry(0.32, 10, 10), gzMouthGlowMat, {
+    pos: [0, -0.08, 0.62], outline: false, castShadow: false
+  });
+  const mouthHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: cyanGlowTex, color: 0x3ef0ff, transparent: true, opacity: 0.82,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  mouthHalo.position.set(0, -0.12, 1.15);
+  mouthHalo.scale.set(2.05, 2.05, 1);
+  gzHead.add(mouthHalo);
+
+  // --- Godzilla Arms & Claws (Right Claw Slamming Gipsy's Armor!) ---
+  function buildGodzArm(side, shoulderRot, forearmRot) {
+    const s = side;
+    const arm = new THREE.Group();
+    arm.position.set(s * 1.32, 1.98, 0.72);
+    arm.rotation.set(shoulderRot[0], shoulderRot[1], shoulderRot[2]);
+    gzBody.add(arm);
+
+    const upperGeo = new THREE.CylinderGeometry(0.46, 0.36, 1.25, 10);
+    addMesh(arm, upperGeo, gzSkinDark, { pos: [0, -0.56, 0], outlineWidth: 0.038 });
+
+    const fore = new THREE.Group();
+    fore.position.set(0, -1.16, 0);
+    fore.rotation.set(forearmRot[0], forearmRot[1], forearmRot[2]);
+    arm.add(fore);
+
+    addMesh(fore, new THREE.CylinderGeometry(0.38, 0.30, 1.18, 10), gzSkinMid, { pos: [0, -0.56, 0], outlineWidth: 0.036 });
+    // Hand & 4 Sharp Curved Talons
+    addMesh(fore, new THREE.BoxGeometry(0.56, 0.38, 0.44), gzSkinDark, { pos: [0, -1.24, 0.06], outlineWidth: 0.03 });
+    for (let i = 0; i < 4; i++) {
+      const cx = -0.22 + i * 0.145;
+      addMesh(fore, new THREE.ConeGeometry(0.065, 0.56, 6), gzClawMat, {
+        pos: [cx, -1.56, 0.16], rot: [0.46, 0, (i - 1.5) * -0.12], outlineWidth: 0.018
+      });
+    }
+    const clawMarker = new THREE.Object3D();
+    clawMarker.position.set(0, -1.72, 0.25);
+    fore.add(clawMarker);
+    return { arm, fore, clawMarker };
+  }
+  // Left arm (front side, side=+1) lunging forward directly smashing into Gipsy's chest/arm guard!
+  const gzFrontArm = buildGodzArm(1,  [-1.24, -0.18,  0.16], [-0.46, -0.10, -0.12]);
+  // Right arm (back side, side=-1) raking across Gipsy's left plasma cannon shoulder
+  const gzBackArm  = buildGodzArm(-1, [-1.05,  0.22, -0.22], [-0.68,  0.12,  0.14]);
+
+  // --- Godzilla Massive Sweeping Tail (World-Anchored in diorama to align with curved water wall) ---
+  const tailWorldPts = [
+    new THREE.Vector3(2.95, 1.85, -0.68),
+    new THREE.Vector3(4.65, 1.25, -1.85),
+    new THREE.Vector3(5.85, 0.72, -0.35),
+    new THREE.Vector3(5.80, 0.78,  2.05),
+    new THREE.Vector3(4.45, 1.18,  4.10),
+    new THREE.Vector3(2.35, 1.72,  5.05)
+  ];
+  const tailCurve = new THREE.CatmullRomCurve3(tailWorldPts);
+  const tailGeo = createTaperedTube(tailCurve, 44, 12, (t) => THREE.MathUtils.lerp(1.12, 0.14, Math.pow(t, 0.82)), 0.92);
+  addMesh(diorama, tailGeo, gzSkinDark, { outlineWidth: 0.048 });
+
+  // --- Godzilla Layered Jagged Dorsal Spines (Tail Tip -> Back -> Neck) ---
+  // Progressive tail-to-neck atomic cyan-blue energy wave!
+  const spineShapeBig = createExtrudedShape([
+    [-0.36, 0.0], [-0.46, 0.36], [-0.24, 0.42],
+    [-0.32, 0.82], [-0.08, 0.76], [0.02, 1.28],
+    [0.24, 0.72], [0.42, 0.78], [0.34, 0.34], [0.42, 0.0]
+  ], 0.18, 0.025);
+
+  const spineShapeSide = createExtrudedShape([
+    [-0.24, 0.0], [-0.28, 0.44], [-0.06, 0.48],
+    [0.04, 0.96], [0.24, 0.44], [0.26, 0.0]
+  ], 0.13, 0.02);
+
+  const dorsalSpines = []; // { mat, tNorm, baseScale }
+
+  // Build spine placement along world tail (t from 0.88 tail tip -> 0.06 tail base)
+  const spineChain = [];
+  const tailSpineCount = 12;
+  for (let i = 0; i < tailSpineCount; i++) {
+    const frac = i / (tailSpineCount - 1); // 0 near tip, 1 near base
+    const curveT = THREE.MathUtils.lerp(0.88, 0.06, frac);
+    const pt = tailCurve.getPointAt(curveT);
+    const tang = tailCurve.getTangentAt(curveT);
+    const scale = THREE.MathUtils.lerp(0.32, 0.88, frac);
+    spineChain.push({
+      pos: pt.clone().add(new THREE.Vector3(0, THREE.MathUtils.lerp(0.18, 0.62, frac), 0)),
+      lookDir: tang.clone().negate(),
+      scale,
+      tNorm: frac * 0.52,
+      hasFlanks: frac > 0.45
+    });
+  }
+  // 2) Heavy back & neck spines in godzRoot local space (tNorm 0.56 -> 1.0)
+  const backPts = [
+    { pos: new THREE.Vector3(0, 2.55, -1.15), pitch: -0.92, scale: 1.05, flanks: true,  tNorm: 0.58 },
+    { pos: new THREE.Vector3(0, 3.22, -0.92), pitch: -0.78, scale: 1.32, flanks: true,  tNorm: 0.66 },
+    { pos: new THREE.Vector3(0, 3.92, -0.58), pitch: -0.62, scale: 1.46, flanks: true,  tNorm: 0.74 },
+    { pos: new THREE.Vector3(0, 4.54, -0.14), pitch: -0.52, scale: 1.24, flanks: true,  tNorm: 0.82 },
+    { pos: new THREE.Vector3(0, 5.08,  0.34), pitch: -0.45, scale: 0.94, flanks: true,  tNorm: 0.89 },
+    { pos: new THREE.Vector3(0, 5.54,  0.74), pitch: -0.35, scale: 0.68, flanks: false, tNorm: 0.95 },
+    { pos: new THREE.Vector3(0, 5.92,  1.06), pitch: -0.25, scale: 0.46, flanks: false, tNorm: 1.00 }
+  ];
+
+  // Instantiate tail dorsal spines in diorama space
+  spineChain.forEach((sp) => {
+    const mat = toonMat(0x1f3952, { emissive: 0x10d8ff, emissiveIntensity: 0.85, grad: toonGrad3 });
+    const grp = new THREE.Group();
+    grp.position.copy(sp.pos);
+    const yaw = Math.atan2(sp.lookDir.x, sp.lookDir.z);
+    grp.rotation.set(-0.28, yaw + Math.PI * 0.5, 0);
+    diorama.add(grp);
+
+    const g = spineShapeBig.clone();
+    g.scale(sp.scale, sp.scale, sp.scale);
+    addMesh(grp, g, mat, { outlineWidth: 0.026 });
+
+    if (sp.hasFlanks) {
+      [-1, 1].forEach((s) => {
+        const gs = spineShapeSide.clone();
+        const fs = sp.scale * 0.68;
+        gs.scale(fs, fs, fs);
+        addMesh(grp, gs, mat, {
+          pos: [0, -0.05, s * 0.34 * sp.scale],
+          rot: [s * 0.38, 0, 0],
+          outlineWidth: 0.02
+        });
+      });
+    }
+    dorsalSpines.push({ mat, tNorm: sp.tNorm, baseScale: sp.scale });
+  });
+
+  // Instantiate massive towering back & neck dorsal spines
+  backPts.forEach((bp) => {
+    const mat = toonMat(0x224361, { emissive: 0x16e2ff, emissiveIntensity: 1.0, grad: toonGrad3 });
+    const grp = new THREE.Group();
+    grp.position.copy(bp.pos);
+    grp.rotation.set(bp.pitch, Math.PI * 0.5, 0);
+    godzRoot.add(grp);
+
+    const g = spineShapeBig.clone();
+    g.scale(bp.scale, bp.scale, bp.scale);
+    addMesh(grp, g, mat, { outlineWidth: 0.032 });
+
+    if (bp.flanks) {
+      [-1, 1].forEach((s) => {
+        const gs = spineShapeSide.clone();
+        const fs = bp.scale * 0.72;
+        gs.scale(fs, fs, fs);
+        addMesh(grp, gs, mat, {
+          pos: [0.06, -0.08, s * 0.44 * bp.scale],
+          rot: [s * 0.46, 0, -0.1],
+          outlineWidth: 0.024
+        });
+      });
+    }
+    dorsalSpines.push({ mat, tNorm: bp.tNorm, baseScale: bp.scale });
+  });
+
+  // Soft additive atomic energy glow behind Godzilla's tallest dorsal crest
+  const dorsalHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: cyanGlowTex, color: 0x22e4ff, transparent: true, opacity: 0.72,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  dorsalHalo.position.set(0, 4.35, -0.65);
+  dorsalHalo.scale.set(3.8, 4.2, 1);
+  godzRoot.add(dorsalHalo);
+
+  // =========================================================================
+  // 7. CLAW-VS-ARMOR IMPACT CLASH VFX (利爪碰撞装甲火花) — EXACT WORLD ANCHORING
+  // =========================================================================
+  scene.updateMatrixWorld(true);
+  const clashAnchor = new THREE.Vector3();
+  gzFrontArm.clawMarker.getWorldPosition(clashAnchor);
+  // Nudge slightly toward Gipsy's chest/armor contact point
+  const reactorAnchor = new THREE.Vector3();
+  turbineGroup.getWorldPosition(reactorAnchor);
+  clashAnchor.lerp(reactorAnchor, 0.25);
+
+  reactorLight.position.copy(reactorAnchor).add(new THREE.Vector3(0.45, 0.1, 0.25));
+  waterUniforms.uReactorPos.value.copy(reactorLight.position);
+
+  const atomicAnchor = new THREE.Vector3();
+  dorsalHalo.getWorldPosition(atomicAnchor);
+  atomicLight.position.copy(atomicAnchor);
+  waterUniforms.uAtomicPos.value.copy(atomicLight.position);
+
+  clashLight.position.copy(clashAnchor);
+
+  const clashGroup = new THREE.Group();
+  clashGroup.position.copy(clashAnchor);
+  diorama.add(clashGroup);
+
+  const sparkCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
+  const sparkOuterMat = new THREE.MeshBasicMaterial({ color: 0xff9422 });
+  const sparkSpikes = [];
+  for (let i = 0; i < 12; i++) {
+    const len = 0.45 + (i % 3) * 0.34;
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.065, len, 4), i % 2 === 0 ? sparkCoreMat : sparkOuterMat);
+    const phi = Math.acos(1 - 2 * ((i + 0.5) / 12));
+    const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+    const dir = new THREE.Vector3(Math.sin(phi) * Math.cos(theta), Math.cos(phi), Math.sin(phi) * Math.sin(theta));
+    spike.position.copy(dir).multiplyScalar(len * 0.45);
+    spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    clashGroup.add(spike);
+    sparkSpikes.push({ mesh: spike, baseLen: len, dir, phase: i * 1.37 });
+  }
+  const clashRingMat = new THREE.MeshBasicMaterial({
+    color: 0xffe4a0, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false
+  });
+  const clashRing = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.62, 24), clashRingMat);
+  clashRing.rotation.set(0.2, 0.4, 0);
+  clashGroup.add(clashRing);
+
+  const clashHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: warmGlowTex, color: 0xffba42, transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  clashHalo.scale.set(2.1, 2.1, 1);
+  clashGroup.add(clashHalo);
+
+  // =========================================================================
+  // 8. SCULPTED ANIME TAIL WATER WALL, CRASHING WAVES & SPLASH RINGS
+  // =========================================================================
+  const waveBodyMat = toonMat(0x287499, { grad: toonGrad3, transparent: true, opacity: 0.92, side: THREE.DoubleSide });
+  const waveFoamMat = toonMat(0xe8f6ff, { emissive: 0x3b6e8c, emissiveIntensity: 0.28, grad: toonGradSoft });
+
+  // --- 8A. Curved Arcing Water Wall Whipped Up by Godzilla's Sweeping Tail ---
+  const tailWaveGroup = new THREE.Group();
+  diorama.add(tailWaveGroup);
+
+  const waveArcPts = [
+    new THREE.Vector3(5.6,  0.15, -2.5),
+    new THREE.Vector3(6.8,  1.25, -0.4),
+    new THREE.Vector3(6.6,  2.15,  2.1),
+    new THREE.Vector3(5.1,  2.35,  4.4),
+    new THREE.Vector3(2.8,  1.75,  5.7),
+    new THREE.Vector3(0.9,  0.55,  5.9)
+  ];
+  const waveArcCurve = new THREE.CatmullRomCurve3(waveArcPts);
+
+  // Sculpted curling turquoise water ribbon
+  const waveRibbonGeo = createTaperedTube(waveArcCurve, 36, 10, (t) => {
+    const arch = Math.sin(t * Math.PI);
+    return 0.22 + arch * 0.72;
+  }, 1.45);
+  addMesh(tailWaveGroup, waveRibbonGeo, waveBodyMat, { outlineWidth: 0.036, outlineColor: 0x0d2842 });
+
+  // Secondary lower surging water sheet
+  const lowerArcPts = waveArcPts.map((p) => new THREE.Vector3(p.x * 0.93, Math.max(0.05, p.y * 0.45), p.z * 0.93));
+  const lowerRibbonGeo = createTaperedTube(new THREE.CatmullRomCurve3(lowerArcPts), 28, 8, (t) => 0.18 + Math.sin(t * Math.PI) * 0.56, 1.1);
+  addMesh(tailWaveGroup, lowerRibbonGeo, waveBodyMat, { outlineWidth: 0.028, outlineColor: 0x0d2842 });
+
+  // Crisp jagged anime white foam claws & flying water droplets crowning the arcing wave!
+  const waveDroplets = [];
+  for (let i = 1; i < 15; i++) {
+    const t = i / 15;
+    const pt = waveArcCurve.getPointAt(t);
+    const arch = Math.sin(t * Math.PI);
+    const foamBlob = new THREE.IcosahedronGeometry(0.24 + arch * 0.34, 0);
+    foamBlob.scale(1.1, 0.85, 1.35);
+    addMesh(tailWaveGroup, foamBlob, waveFoamMat, {
+      pos: [pt.x - 0.18, pt.y + 0.38 * arch + 0.18, pt.z - 0.12],
+      rot: [i * 0.5, i * 0.9, 0],
+      outlineWidth: 0.022,
+      outlineColor: 0x1c4566
+    });
+    // Airborne anime spray spikes flying off the crest
+    if (i % 2 === 0) {
+      const drop = addMesh(tailWaveGroup, new THREE.ConeGeometry(0.11, 0.38, 5), waveFoamMat, {
+        pos: [pt.x - 0.45, pt.y + 0.72 * arch + 0.35, pt.z - 0.25],
+        rot: [0.5, i * 0.4, 0.65],
+        outlineWidth: 0.014,
+        outlineColor: 0x1c4566
+      });
+      waveDroplets.push({ mesh: drop, basePos: drop.position.clone(), phase: i * 0.85 });
+    }
+  }
+
+  // Sculpted bow-wave splash crowns around Gipsy & Godzilla's planted legs
+  function buildSplashCrown(cx, cz, radius, count) {
+    const grp = new THREE.Group();
+    grp.position.set(cx, 0.1, cz);
+    diorama.add(grp);
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + 0.3;
+      const h = 0.45 + (i % 3) * 0.26;
+      const g = new THREE.ConeGeometry(0.24, h, 5);
+      addMesh(grp, g, waveFoamMat, {
+        pos: [Math.cos(a) * radius, h * 0.32, Math.sin(a) * radius],
+        rot: [Math.sin(a) * 0.48, -a, -Math.cos(a) * 0.48],
+        outlineWidth: 0.018,
+        outlineColor: 0x1b4668
+      });
+    }
+    return grp;
+  }
+  buildSplashCrown(-2.45, 0.58, 1.38, 10);
+  buildSplashCrown(2.35, -0.45, 1.72, 12);
+
+  // --- 8B. Animated Expanding Concentric Wading Splash Rings (环形水花荡漾) ---
+  const splashRings = [];
+  const ringSources = [
+    { x: -2.45, z:  0.58, maxR: 2.75, speed: 0.62 },
+    { x: -2.45, z:  0.58, maxR: 2.75, speed: 0.62, offset: 0.5 },
+    { x:  2.35, z: -0.45, maxR: 3.25, speed: 0.54 },
+    { x:  2.35, z: -0.45, maxR: 3.25, speed: 0.54, offset: 0.5 },
+    { x:  4.65, z:  2.35, maxR: 2.30, speed: 0.70, offset: 0.25 },
+    { x: -5.35, z:  4.95, maxR: 1.55, speed: 0.48, offset: 0.7 }
+  ];
+  ringSources.forEach((src) => {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xe6f7ff,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(0.84, 1.0, 32), mat);
+    mesh.rotation.x = -Math.PI / 2;
+    diorama.add(mesh);
+    splashRings.push({ mesh, mat, ...src, offset: src.offset || 0 });
+  });
+
+  // =========================================================================
+  // 9. TACTICAL HELICOPTERS (SEARCHLIGHTS + ROTOR BLUR) & FIGHTER JETS (SHOCKWAVES)
+  // =========================================================================
+  const heliHullMat = toonMat(0x3a4859, { grad: toonGrad3 });
+  const heliGlassMat = toonMat(0x7cc8f0, { emissive: 0x26658c, emissiveIntensity: 0.6, grad: toonGradSoft });
+  const heliStripeMat = toonMat(0xe89c28, { grad: toonGrad3 });
+  const rotorDiscMat = new THREE.MeshBasicMaterial({
+    map: rotorBlurTex,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+
+  const helicopters = [];
+  function buildHelicopter(pos, targetPos, yaw) {
+    const grp = new THREE.Group();
+    grp.position.set(pos[0], pos[1], pos[2]);
+    grp.rotation.y = yaw;
+    diorama.add(grp);
+
+    // Compact tactical gunship fuselage
+    addMesh(grp, new THREE.BoxGeometry(0.56, 0.44, 1.28), heliHullMat, { outlineWidth: 0.024 });
+    // Angled cockpit nose
+    const noseGeo = new THREE.BoxGeometry(0.48, 0.34, 0.56);
+    addMesh(grp, noseGeo, heliGlassMat, { pos: [0, -0.02, 0.78], rot: [0.22, 0, 0], outlineWidth: 0.02 });
+    // Caution stripe
+    addMesh(grp, new THREE.BoxGeometry(0.58, 0.08, 0.56), heliStripeMat, { pos: [0, -0.06, -0.1], outline: false });
+    // Stub weapon wings
+    addMesh(grp, new THREE.BoxGeometry(1.18, 0.08, 0.28), heliHullMat, { pos: [0, -0.04, 0.12], outlineWidth: 0.018 });
+    // Landing skids
+    [-0.32, 0.32].forEach((sx) => {
+      addMesh(grp, new THREE.CylinderGeometry(0.028, 0.028, 1.15, 6), gdGunmetal, {
+        pos: [sx, -0.36, 0.12], rot: [Math.PI / 2, 0, 0], outline: false
+      });
+    });
+    // Tail boom & vertical fin
+    addMesh(grp, new THREE.BoxGeometry(0.16, 0.16, 1.24), heliHullMat, { pos: [0, 0.08, -1.18], outlineWidth: 0.018 });
+    addMesh(grp, new THREE.BoxGeometry(0.07, 0.46, 0.28), heliHullMat, { pos: [0, 0.24, -1.72], rot: [-0.24, 0, 0], outlineWidth: 0.016 });
+
+    // Main Rotor Hub + Semi-Transparent Motion-Blur Disc + Spinning Blades
+    const mainRotor = new THREE.Group();
+    mainRotor.position.set(0, 0.36, 0.06);
+    grp.add(mainRotor);
+    addMesh(mainRotor, new THREE.CylinderGeometry(0.08, 0.1, 0.22, 8), gdGunmetal, { pos: [0, -0.08, 0], outline: false });
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.25, 24), rotorDiscMat);
+    disc.rotation.x = -Math.PI / 2;
+    mainRotor.add(disc);
+    const bladeMat = new THREE.MeshBasicMaterial({ color: 0xd0e4f7, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
+    addMesh(mainRotor, new THREE.BoxGeometry(2.38, 0.015, 0.09), bladeMat, { outline: false, castShadow: false });
+    addMesh(mainRotor, new THREE.BoxGeometry(0.09, 0.015, 2.38), bladeMat, { outline: false, castShadow: false });
+
+    // Tail Rotor blur disc
+    const tailRotor = new THREE.Mesh(new THREE.CircleGeometry(0.28, 16), rotorDiscMat);
+    tailRotor.position.set(0.11, 0.24, -1.72);
+    tailRotor.rotation.y = Math.PI / 2;
+    grp.add(tailRotor);
+
+    // Blinking anti-collision beacon
+    const strobeMat = new THREE.MeshBasicMaterial({ color: 0xff3b3b });
+    const strobe = addMesh(grp, new THREE.SphereGeometry(0.055, 6, 6), strobeMat, {
+      pos: [0, 0.48, -1.72], outline: false, castShadow: false
+    });
+
+    // Volumetric Searchlight Cone sweeping down onto the combatants!
+    const beamLen = new THREE.Vector3(pos[0], pos[1], pos[2]).distanceTo(new THREE.Vector3(targetPos[0], targetPos[1], targetPos[2]));
+    const beamGeo = new THREE.ConeGeometry(1.65, beamLen, 18, 1, true);
+    beamGeo.translate(0, -beamLen * 0.5, 0);
+    beamGeo.rotateX(-Math.PI / 2);
+    const beamMat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(0xcdeaff) } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        void main() {
+          float fade = pow(vUv.y, 1.65) * 0.24;
+          gl_FragColor = vec4(uColor, fade);
+        }
+      `
+    });
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.position.set(0, -0.18, 0.85);
+    grp.add(beam);
+
+    // Aim searchlight toward target in world space
+    beam.lookAt(new THREE.Vector3(targetPos[0], targetPos[1], targetPos[2]));
+    helicopters.push({
+      grp, mainRotor, tailRotor, strobeMat, beam,
+      basePos: new THREE.Vector3(pos[0], pos[1], pos[2]),
+      targetPos: new THREE.Vector3(targetPos[0], targetPos[1], targetPos[2]),
+      baseYaw: yaw,
+      phase: helicopters.length * 2.1
+    });
+  }
+
+  buildHelicopter([-5.4, 7.6, 4.1],  [-2.2, 3.6, 0.7],  2.35);
+  buildHelicopter([ 5.2, 8.2, -4.6], [ 2.1, 4.2, -0.5], -0.78);
+
+  // --- Sleek Low-Skimming Fighter Jets with Mach Vapor Cones & Airflow Contrails ---
+  const jetHullMat = toonMat(0x63768c, { grad: toonGrad3 });
+  const jetDarkMat = toonMat(0x283445, { grad: toonGrad3 });
+  const jetCanopyMat = toonMat(0xf5b841, { emissive: 0xd98a18, emissiveIntensity: 0.7, grad: toonGradSoft });
+  const jetBurnerMat = new THREE.MeshBasicMaterial({ color: 0xffa638 });
+  const shockConeMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+    `,
+    fragmentShader: `
+      varying vec2 vUv;
+      void main() {
+        float edge = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.3, vUv.y);
+        gl_FragColor = vec4(0.84, 0.95, 1.0, edge * 0.44);
+      }
+    `
+  });
+
+  const fighterJets = [];
+  function buildFighterJet(pos, rot) {
+    const grp = new THREE.Group();
+    grp.position.set(pos[0], pos[1], pos[2]);
+    grp.rotation.set(rot[0], rot[1], rot[2]);
+    diorama.add(grp);
+
+    // Sleek pointed fuselage
+    addMesh(grp, new THREE.ConeGeometry(0.19, 1.65, 6), jetHullMat, { rot: [Math.PI / 2, 0, 0], outlineWidth: 0.018 });
+    addMesh(grp, new THREE.BoxGeometry(0.34, 0.14, 0.92), jetDarkMat, { pos: [0, -0.02, -0.35], outlineWidth: 0.016 });
+    // Cockpit canopy
+    addMesh(grp, new THREE.SphereGeometry(0.11, 8, 6), jetCanopyMat, {
+      pos: [0, 0.11, 0.22], scale: [0.85, 0.75, 2.2], outline: false
+    });
+    // Swept delta wings
+    const wingShape = createExtrudedShape([
+      [0, 0.35], [1.05, -0.45], [0.92, -0.62], [0, -0.38], [-0.92, -0.62], [-1.05, -0.45]
+    ], 0.05, 0.008);
+    addMesh(grp, wingShape, jetHullMat, { pos: [0, 0.0, -0.18], rot: [Math.PI / 2, 0, 0], outlineWidth: 0.016 });
+    // Twin angled tail stabilizers
+    [-0.18, 0.18].forEach((tx) => {
+      addMesh(grp, new THREE.BoxGeometry(0.05, 0.34, 0.32), jetDarkMat, {
+        pos: [tx, 0.18, -0.68], rot: [-0.28, 0, tx > 0 ? -0.35 : 0.35], outlineWidth: 0.014
+      });
+    });
+    // Glowing afterburner cones
+    [-0.09, 0.09].forEach((bx) => {
+      addMesh(grp, new THREE.ConeGeometry(0.065, 0.42, 6), jetBurnerMat, {
+        pos: [bx, -0.01, -1.02], rot: [-Math.PI / 2, 0, 0], outline: false, castShadow: false
+      });
+    });
+
+    // Mach Shockwave / Transonic Vapor Cone wrapping mid-wings!
+    const shockCone = new THREE.Mesh(new THREE.ConeGeometry(0.76, 0.95, 20, 1, true), shockConeMat);
+    shockCone.rotation.x = Math.PI / 2;
+    shockCone.position.set(0, 0, -0.22);
+    grp.add(shockCone);
+
+    // Sweeping Wingtip Airflow Condensation Ribbons
+    const trailMat = new THREE.MeshBasicMaterial({
+      color: 0xd8f2ff, transparent: true, opacity: 0.48, side: THREE.DoubleSide, depthWrite: false
+    });
+    [-0.96, 0.96].forEach((wx) => {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(wx, 0, -0.56),
+        new THREE.Vector3(wx * 1.05, -0.08, -1.55),
+        new THREE.Vector3(wx * 1.12, -0.18, -2.75),
+        new THREE.Vector3(wx * 1.18, -0.32, -3.95)
+      ]);
+      const tGeo = createTaperedTube(curve, 18, 5, (t) => THREE.MathUtils.lerp(0.045, 0.004, t));
+      grp.add(new THREE.Mesh(tGeo, trailMat));
+    });
+
+    fighterJets.push({ grp, basePos: new THREE.Vector3(pos[0], pos[1], pos[2]), phase: fighterJets.length * 1.7 });
+  }
+
+  buildFighterJet([ 5.5, 3.05,  4.8], [-0.14, -2.28, -0.56]);
+  buildFighterJet([-5.5, 5.45, -4.9], [ 0.16,  0.72,  0.48]);
+
+  // =========================================================================
+  // 10. FLOATING DEBRIS, SHIPPING CONTAINER, BUOY & MECHANICAL WRECKAGE
+  // =========================================================================
+  const floaters = [];
+
+  // Half-submerged battered shipping container
+  const containerMat = toonMat(0xffffff, { map: containerTex, grad: toonGrad3 });
+  const containerMesh = addMesh(diorama, new THREE.BoxGeometry(1.75, 0.82, 0.84), containerMat, {
+    pos: [-5.35, 0.0, 4.95], rot: [0.16, 0.58, -0.22], outlineWidth: 0.03
+  });
+  floaters.push({ mesh: containerMesh, x: -5.35, z: 4.95, yOff: -0.05, baseRot: [0.16, 0.58, -0.22], sway: 0.14, phase: 0.4 });
+
+  // Floating naval hazard buoy with blinking beacon
+  const buoyGroup = new THREE.Group();
+  buoyGroup.position.set(6.0, 0.0, -4.6);
+  diorama.add(buoyGroup);
+  addMesh(buoyGroup, new THREE.CylinderGeometry(0.32, 0.44, 0.48, 8), toonMat(0xc74734, { grad: toonGrad3 }), { pos: [0, 0.08, 0], outlineWidth: 0.025 });
+  addMesh(buoyGroup, new THREE.CylinderGeometry(0.12, 0.24, 0.58, 6), gdSteel, { pos: [0, 0.54, 0], outlineWidth: 0.02 });
+  const buoyBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff4c38 });
+  addMesh(buoyGroup, new THREE.SphereGeometry(0.085, 8, 8), buoyBeaconMat, { pos: [0, 0.90, 0], outline: false, castShadow: false });
+  floaters.push({ mesh: buoyGroup, x: 6.0, z: -4.6, yOff: 0.02, baseRot: [0.12, 0.3, -0.14], sway: 0.22, phase: 1.8 });
+
+  // Sheared steel girders & floating mechanical hull wreckage
+  const debrisConfigs = [
+    { x: -0.35, z: 5.55, w: 1.15, h: 0.16, d: 0.65, ry: 0.42, mat: gdBlueDark },
+    { x: -5.85, z: -2.15, w: 1.45, h: 0.20, d: 0.24, ry: -0.75, mat: gdGunmetal },
+    { x: -4.65, z: -4.85, w: 0.95, h: 0.22, d: 0.72, ry: 1.15, mat: gdSteel },
+    { x:  2.25, z: -6.15, w: 1.28, h: 0.18, d: 0.48, ry: 0.22, mat: gdGunmetal }
+  ];
+  debrisConfigs.forEach((dc, idx) => {
+    const m = addMesh(diorama, new THREE.BoxGeometry(dc.w, dc.h, dc.d), dc.mat, {
+      pos: [dc.x, 0, dc.z], rot: [0.1, dc.ry, -0.12], outlineWidth: 0.024
+    });
+    floaters.push({ mesh: m, x: dc.x, z: dc.z, yOff: -0.02, baseRot: [0.1, dc.ry, -0.12], sway: 0.18, phase: idx * 1.3 + 0.7 });
+  });
+
+  // =========================================================================
+  // 11. RAIN-MIST VORTEX, ARMOR STEAM, SLANTED ANIME RAIN & STORM LIGHTNING
+  // =========================================================================
+  // --- 11A. Rain-Mist Vortex Ribbons (雨雾气旋) ---
+  const vortexGroup = new THREE.Group();
+  diorama.add(vortexGroup);
+  const vortexMat = new THREE.MeshBasicMaterial({
+    color: 0xa8cbe8, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false
+  });
+  for (let i = 0; i < 4; i++) {
+    const a0 = (i * Math.PI) / 2;
+    const pts = [];
+    for (let s = 0; s <= 12; s++) {
+      const f = s / 12;
+      const ang = a0 + f * 1.45;
+      const r = 6.2 + Math.sin(f * Math.PI) * 1.1;
+      const y = 1.2 + f * 3.8 + (i % 2) * 1.2;
+      pts.push(new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r));
+    }
+    const vGeo = createTaperedTube(new THREE.CatmullRomCurve3(pts), 20, 4, (t) => Math.sin(t * Math.PI) * 0.18);
+    vortexGroup.add(new THREE.Mesh(vGeo, vortexMat));
+  }
+
+  // --- 11B. Rising White Steam from Gipsy's Hot Armor & Atomic Vapor from Godzilla ---
+  const steamPuffs = [];
+  const mouthAnchor = new THREE.Vector3();
+  mouthHalo.getWorldPosition(mouthAnchor);
+  const rShAnchor = new THREE.Vector3();
+  gdRightShoulder.getWorldPosition(rShAnchor);
+  const lShAnchor = new THREE.Vector3();
+  gdLeftShoulder.getWorldPosition(lShAnchor);
+
+  const steamSources = [
+    { x: rShAnchor.x,     y: rShAnchor.y + 0.55, z: rShAnchor.z,     col: 0xdceeff, warm: true },
+    { x: lShAnchor.x,     y: lShAnchor.y + 0.55, z: lShAnchor.z,     col: 0xdceeff, warm: true },
+    { x: reactorAnchor.x, y: reactorAnchor.y,    z: reactorAnchor.z, col: 0xffebd6, warm: true },
+    { x: -2.45,           y: 1.45,               z: 0.75,            col: 0xd8ebff, warm: true },
+    { x: mouthAnchor.x,   y: mouthAnchor.y,      z: mouthAnchor.z,   col: 0x8ef5ff, warm: false },
+    { x: atomicAnchor.x,  y: atomicAnchor.y,     z: atomicAnchor.z,  col: 0x7aefff, warm: false }
+  ];
+  steamSources.forEach((src, sIdx) => {
+    for (let k = 0; k < 5; k++) {
+      const spMat = new THREE.SpriteMaterial({
+        map: steamTex, color: src.col, transparent: true, opacity: 0.0, depthWrite: false
+      });
+      const sp = new THREE.Sprite(spMat);
+      diorama.add(sp);
+      steamPuffs.push({
+        sprite: sp, mat: spMat, src,
+        life: (k / 5 + sIdx * 0.17) % 1.0,
+        speed: 0.24 + (k % 3) * 0.06,
+        driftX: (Math.sin(k * 2.7 + sIdx) * 0.38) - 0.18,
+        driftZ: Math.cos(k * 3.1 + sIdx) * 0.32
+      });
+    }
+  });
+
+  // --- 11C. Continuous Slanted Falling Anime Rain Streaks (倾斜飘落的动漫雨丝) ---
+  const RAIN_COUNT = 440;
+  const rainPositions = new Float32Array(RAIN_COUNT * 2 * 3);
+  const rainColors = new Float32Array(RAIN_COUNT * 2 * 3);
+  const rainDrops = [];
+  const rainDir = new THREE.Vector3(-0.26, -1.0, 0.11).normalize();
+
+  for (let i = 0; i < RAIN_COUNT; i++) {
+    const rx = (Math.random() - 0.5) * (BASE_SIZE + 1.4);
+    const ry = Math.random() * 12.6;
+    const rz = (Math.random() - 0.5) * (BASE_SIZE + 1.4);
+    const len = 0.55 + Math.random() * 0.65;
+    const spd = 11.5 + Math.random() * 5.5;
+    rainDrops.push({ x: rx, y: ry, z: rz, len, spd });
+
+    // Subtle silver-blue anime rain gradient along each streak
+    const ci = i * 6;
+    rainColors[ci]     = 0.38; rainColors[ci + 1] = 0.58; rainColors[ci + 2] = 0.78;
+    rainColors[ci + 3] = 0.78; rainColors[ci + 4] = 0.90; rainColors[ci + 5] = 1.00;
+  }
+
+  const rainGeo = new THREE.BufferGeometry();
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+  rainGeo.setAttribute('color', new THREE.BufferAttribute(rainColors, 3));
+  const rainMat = new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false
+  });
+  const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+  diorama.add(rainLines);
+
+  function updateRain(dt) {
+    const half = BASE_HALF + 0.7;
+    const pos = rainGeo.attributes.position.array;
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      const d = rainDrops[i];
+      d.x += rainDir.x * d.spd * dt;
+      d.y += rainDir.y * d.spd * dt;
+      d.z += rainDir.z * d.spd * dt;
+      if (d.y < -0.15) {
+        d.y = 11.8 + Math.random() * 1.4;
+        d.x = (Math.random() - 0.5) * half * 2;
+        d.z = (Math.random() - 0.5) * half * 2;
+      }
+      if (d.x < -half) d.x += half * 2;
+      if (d.x >  half) d.x -= half * 2;
+      if (d.z < -half) d.z += half * 2;
+      if (d.z >  half) d.z -= half * 2;
+
+      const idx = i * 6;
+      pos[idx]     = d.x - rainDir.x * d.len;
+      pos[idx + 1] = d.y - rainDir.y * d.len;
+      pos[idx + 2] = d.z - rainDir.z * d.len;
+      pos[idx + 3] = d.x;
+      pos[idx + 4] = d.y;
+      pos[idx + 5] = d.z;
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+  }
+  updateRain(0.016);
+
+  // --- 11D. Subtle Storm Clouds & Distant Cold-White Forked Lightning ---
+  const cloudMat = new THREE.MeshBasicMaterial({
+    color: 0x16243a, transparent: true, opacity: 0.52, depthWrite: false
+  });
+  const stormClouds = new THREE.Group();
+  scene.add(stormClouds);
+  const cloudData = [
+    [-16, 13.5, -18, 6.2, 1.8, 3.6],
+    [  2, 15.2, -22, 8.5, 2.2, 4.4],
+    [ 18, 13.0, -16, 6.8, 1.9, 3.8],
+    [-14, 14.5, -24, 5.4, 1.6, 3.2]
+  ];
+  cloudData.forEach(([x, y, z, sx, sy, sz]) => {
+    const g = new THREE.DodecahedronGeometry(1.0, 1);
+    g.scale(sx, sy, sz);
+    const m = new THREE.Mesh(g, cloudMat);
+    m.position.set(x, y, z);
+    stormClouds.add(m);
+  });
+
+  // Distant forked anime lightning bolt silhouette on the far storm horizon
+  const boltMat = new THREE.LineBasicMaterial({ color: 0xe6f4ff, transparent: true, opacity: 0.0 });
+  const boltGroup = new THREE.Group();
+  boltGroup.position.set(-10, 0, -21);
+  scene.add(boltGroup);
+  const boltPtsMain = [
+    new THREE.Vector3(0.0, 15.2, 0),
+    new THREE.Vector3(-0.9, 12.1, 0),
+    new THREE.Vector3(0.4,  9.5, 0),
+    new THREE.Vector3(-0.7, 6.4, 0),
+    new THREE.Vector3(0.2,  3.2, 0)
+  ];
+  const boltPtsFork = [
+    new THREE.Vector3(0.4,  9.5, 0),
+    new THREE.Vector3(1.8,  7.4, 0),
+    new THREE.Vector3(2.4,  5.6, 0)
+  ];
+  boltGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(boltPtsMain), boltMat));
+  boltGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(boltPtsFork), boltMat));
+
+  // Lightning flash scheduler
+  let nextLightning = 3.2;
+  let lightningTimer = 0;
+
+  // =========================================================================
+  // 12. MAIN ANIMATION LOOP (SUBTLE, ALIVE COLLECTIBLE DIORAMA MOTION)
+  // =========================================================================
+  const clock = new THREE.Clock();
+  let elapsed = 0;
+
+  // Reusable vectors for per-frame updates
+  const tmpColor = new THREE.Color();
+  const spineBaseColor = new THREE.Color(0x16314a);
+  const spineGlowColor = new THREE.Color(0x2af2ff);
+  const spinePeakColor = new THREE.Color(0xd8ffff);
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const rawDt = Math.min(clock.getDelta(), 0.05);
+    const dt = rawDt * motionScale;
+    elapsed += dt;
+
+    // 1) Smooth damped camera orbit
+    orbit.theta += (orbit.desiredTheta - orbit.theta) * orbit.damping;
+    orbit.phi += (orbit.desiredPhi - orbit.phi) * orbit.damping;
+    orbit.radius += (orbit.desiredRadius - orbit.radius) * orbit.damping;
+    orbit.target.lerp(orbit.desiredTarget, orbit.damping);
+    updateCameraImmediate();
+
+    // 2) Stormy square ocean waves + 4 synchronized cut walls
+    updateOceanGeometry(elapsed);
+    waterUniforms.uTime.value = elapsed;
+    wallUniforms.uTime.value = elapsed;
+
+    // 3) Gipsy Danger: rotating chest turbine, breathing reactor glow & charging plasma caster
+    turbineBlades.rotation.z -= dt * 3.8;
+    const reactorPulse = 0.88 + 0.16 * Math.sin(elapsed * 4.2) + 0.06 * Math.sin(elapsed * 9.5);
+    reactorLight.intensity = 3.55 * reactorPulse;
+    reactorHalo.scale.setScalar(2.25 * reactorPulse);
+    reactorHalo.material.opacity = 0.78 + 0.16 * Math.sin(elapsed * 4.2);
+    waterUniforms.uReactorInt.value = reactorPulse;
+
+    const plasmaPulse = 0.86 + 0.18 * Math.sin(elapsed * 6.4 + 0.8);
+    plasmaCoreMesh.scale.setScalar(plasmaPulse);
+    plasmaGlow.scale.setScalar(1.55 * plasmaPulse);
+
+    // Subtle heavy breathing / hydraulic tension on Gipsy's upper torso
+    gdTorso.position.y = 0.32 + Math.sin(elapsed * 2.1) * 0.025;
+
+    // 4) Godzilla: progressive tail-to-neck cyan-blue atomic dorsal spine breathing wave!
+    const wavePos = ((elapsed * 0.52) % 1.45) - 0.22; // sweeps smoothly 0 (tail) -> 1 (neck)
+    let overallAtomic = 0.75 + 0.18 * Math.sin(elapsed * 2.8);
+    for (let i = 0; i < dorsalSpines.length; i++) {
+      const sp = dorsalSpines[i];
+      const dist = Math.abs(sp.tNorm - wavePos);
+      const surge = Math.exp(-dist * dist * 16.0);
+      const breath = 0.42 + 0.18 * Math.sin(elapsed * 3.1 - sp.tNorm * 4.5);
+      const glow = THREE.MathUtils.clamp(breath + surge * 0.92, 0.28, 1.45);
+      tmpColor.copy(spineBaseColor).lerp(spineGlowColor, Math.min(glow, 1.0));
+      if (glow > 0.95) tmpColor.lerp(spinePeakColor, (glow - 0.95) * 0.8);
+      sp.mat.emissive.copy(tmpColor);
+      sp.mat.emissiveIntensity = 0.55 + glow * 1.15;
+    }
+    const neckPeak = Math.exp(-Math.pow(1.0 - wavePos, 2) * 12.0);
+    overallAtomic += neckPeak * 0.48;
+    atomicLight.intensity = 3.1 * overallAtomic;
+    dorsalHalo.material.opacity = 0.48 + 0.28 * overallAtomic;
+    mouthHalo.scale.setScalar(1.92 + 0.28 * overallAtomic);
+    waterUniforms.uAtomicInt.value = overallAtomic;
+    gillGlowMats.forEach((gm, idx) => {
+      const g = 0.55 + 0.45 * Math.sin(elapsed * 3.6 - idx * 0.6) + neckPeak * 0.4;
+      gm.color.setRGB(0.12 * g, 0.85 * Math.min(g, 1.2), 1.0);
+    });
+    // Subtle roaring jaw quiver
+    gzLowerJaw.rotation.x = 0.68 + Math.sin(elapsed * 5.2) * 0.032;
+
+    // 5) Claw-vs-Armor Clash Sparks flickering energy
+    const clashFlicker = 0.82 + 0.28 * Math.sin(elapsed * 19.0) * Math.cos(elapsed * 11.3);
+    clashLight.intensity = 2.05 * clashFlicker;
+    clashHalo.scale.setScalar(1.95 * clashFlicker);
+    const ringPhase = (elapsed * 1.35) % 1.0;
+    clashRing.scale.setScalar(0.55 + ringPhase * 1.35);
+    clashRingMat.opacity = (1.0 - ringPhase) * 0.62;
+    for (let i = 0; i < sparkSpikes.length; i++) {
+      const sk = sparkSpikes[i];
+      const s = 0.68 + 0.42 * Math.abs(Math.sin(elapsed * 12.0 + sk.phase));
+      sk.mesh.scale.set(1, s, 1);
+    }
+
+    // 6) Expanding concentric wading splash rings
+    for (let i = 0; i < splashRings.length; i++) {
+      const sr = splashRings[i];
+      const p = (elapsed * sr.speed + sr.offset) % 1.0;
+      const rad = 0.65 + p * sr.maxR;
+      sr.mesh.scale.set(rad, rad, 1);
+      sr.mesh.position.set(sr.x, getWaveHeight(sr.x, sr.z, elapsed) + 0.07, sr.z);
+      sr.mat.opacity = Math.sin(p * Math.PI) * 0.58 * (1.0 - p * 0.45);
+    }
+
+    // Subtle jitter on tail-wave spray droplets
+    for (let i = 0; i < waveDroplets.length; i++) {
+      const wd = waveDroplets[i];
+      wd.mesh.position.y = wd.basePos.y + Math.sin(elapsed * 4.4 + wd.phase) * 0.10;
+    }
+
+    // 7) Tactical Helicopters: spinning rotor blur, gentle hover & blinking strobes
+    for (let i = 0; i < helicopters.length; i++) {
+      const h = helicopters[i];
+      h.mainRotor.rotation.y += dt * 24.0;
+      h.tailRotor.rotation.x += dt * 32.0;
+      h.grp.position.y = h.basePos.y + Math.sin(elapsed * 2.0 + h.phase) * 0.16;
+      h.grp.position.x = h.basePos.x + Math.cos(elapsed * 1.1 + h.phase) * 0.14;
+      h.grp.rotation.z = Math.sin(elapsed * 1.6 + h.phase) * 0.06;
+      h.grp.rotation.x = 0.08 + Math.cos(elapsed * 1.4 + h.phase) * 0.04;
+      const blink = ((elapsed * 1.6 + h.phase) % 1.0) > 0.72;
+      h.strobeMat.color.setHex(blink ? 0xff4038 : 0x451214);
+      h.beam.lookAt(h.targetPos);
+    }
+
+    // 8) Fighter Jets: subtle high-speed air-buffeting micro-motion
+    for (let i = 0; i < fighterJets.length; i++) {
+      const fj = fighterJets[i];
+      fj.grp.position.y = fj.basePos.y + Math.sin(elapsed * 5.2 + fj.phase) * 0.05;
+      fj.grp.position.x = fj.basePos.x + Math.cos(elapsed * 3.8 + fj.phase) * 0.04;
+    }
+
+    // 9) Floating shipping container, buoy & debris bobbing with local ocean waves
+    for (let i = 0; i < floaters.length; i++) {
+      const f = floaters[i];
+      const wh = getWaveHeight(f.x, f.z, elapsed);
+      f.mesh.position.y = wh + f.yOff;
+      f.mesh.rotation.x = f.baseRot[0] + Math.sin(elapsed * 1.9 + f.phase) * f.sway;
+      f.mesh.rotation.z = f.baseRot[2] + Math.cos(elapsed * 1.6 + f.phase) * f.sway;
+    }
+    const buoyBlink = ((elapsed * 1.2) % 1.0) > 0.65;
+    buoyBeaconMat.color.setHex(buoyBlink ? 0xff5a3d : 0x521812);
+
+    // 10) Rain-Mist Vortex & Rising Steam Puffs
+    vortexGroup.rotation.y += dt * 0.22;
+    for (let i = 0; i < steamPuffs.length; i++) {
+      const sp = steamPuffs[i];
+      sp.life = (sp.life + dt * sp.speed) % 1.0;
+      const p = sp.life;
+      sp.sprite.position.set(
+        sp.src.x + sp.driftX * p * 1.6,
+        sp.src.y + p * 1.75,
+        sp.src.z + sp.driftZ * p * 1.6
+      );
+      const sc = 0.35 + p * 1.15;
+      sp.sprite.scale.set(sc, sc, 1);
+      sp.mat.opacity = Math.sin(p * Math.PI) * (sp.src.warm ? 0.36 : 0.30);
+    }
+
+    // 11) Slanted Anime Rain
+    updateRain(dt);
+
+    // 12) Occasional Distant Cold-White Storm Lightning Flash (double-flicker)
+    lightningTimer += rawDt;
+    let flash = 0.0;
+    if (lightningTimer >= nextLightning) {
+      const lt = lightningTimer - nextLightning;
+      if (lt < 0.09) flash = 0.95;
+      else if (lt < 0.16) flash = 0.18;
+      else if (lt < 0.28) flash = 0.68 * (1.0 - (lt - 0.16) / 0.12);
+      else if (lt < 0.48) flash = 0.24 * (1.0 - (lt - 0.28) / 0.20);
+      else {
+        lightningTimer = 0;
+        nextLightning = 5.2 + Math.random() * 4.5;
+        boltGroup.position.x = (Math.random() - 0.5) * 24;
+      }
+    }
+    lightningLight.intensity = flash * 1.65;
+    waterUniforms.uLightning.value = flash;
+    wallUniforms.uLightning.value = flash;
+    boltMat.opacity = flash * 0.85;
+    cloudMat.color.setRGB(
+      0.086 + flash * 0.22,
+      0.141 + flash * 0.28,
+      0.227 + flash * 0.35
+    );
+
+    renderer.render(scene, camera);
+  }
+
+  animate();
+};
+if (typeof THREE !== "undefined") window.__bootDiorama();
+  </script>
+</body>
+</html>
