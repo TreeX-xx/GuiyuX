@@ -1,6 +1,6 @@
 /* GuiyuX Settings — Deep Obsidian Editorial Design System.
    Minimal matte-black surfaces, whisper-thin hairlines, monochrome active pills,
-   open typography on canvas, and emerald/matte category accents solely for data. */
+   neutral interactive controls, and muted category accents solely for data. */
 :root {
   color-scheme: dark;
   font: 14px/1.55 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
@@ -21,8 +21,9 @@
   --silver: #b4b6bc;
   --muted: #767880;
   --faint: #52545c;
-  --live: #63d991;
-  --live-fog: rgba(99, 217, 145, 0.14);
+  --control-active: #e4e5e9;
+  --control-track: rgba(255, 255, 255, 0.72);
+  --control-fog: rgba(255, 255, 255, 0.065);
   --danger: #f06e68;
   --danger-fog: rgba(240, 110, 104, 0.13);
 }
@@ -402,7 +403,7 @@ small { font-size: 12.5px; }
   background: var(--elevated);
 }
 .chip-plus { width: 13px; height: 13px; color: var(--muted) !important; margin-left: 2px; }
-.chip-check { width: 13px; height: 13px; color: var(--live) !important; margin-left: 2px; }
+.chip-check { width: 13px; height: 13px; color: var(--ink) !important; margin-left: 2px; }
 
 /* Borderless editorial KPI row */
 .metrics-row {
@@ -435,7 +436,7 @@ small { font-size: 12.5px; }
 }
 .metric-value strong.is-live {
   font-size: 22px;
-  color: var(--live);
+  color: var(--ink);
 }
 .metric-value strong.is-off {
   font-size: 22px;
@@ -459,7 +460,7 @@ small { font-size: 12.5px; }
   gap: 2px;
 }
 .distribution-seg {
-  background: var(--hue, var(--live));
+  background: var(--hue, var(--silver));
   min-width: 6px;
   opacity: 0.9;
 }
@@ -496,7 +497,7 @@ small { font-size: 12.5px; }
   width: 8px;
   height: 8px;
   border-radius: 2px;
-  background: var(--hue, var(--live));
+  background: var(--hue, var(--silver));
   flex: none;
 }
 .legend-item strong {
@@ -851,8 +852,8 @@ small { font-size: 12.5px; }
   background: var(--muted);
 }
 .switch-row input:checked + .switch {
-  background: var(--live);
-  border-color: var(--live);
+  background: var(--control-active);
+  border-color: var(--control-active);
   justify-content: flex-end;
 }
 .switch-row input:checked + .switch::before { background: #0b0c0d; }
@@ -884,8 +885,8 @@ small { font-size: 12.5px; }
    ========================================================================== */
 .bar-row.is-dragging { opacity: 0.38; }
 .bar-row.is-drop-target {
-  box-shadow: inset 0 2px 0 var(--live);
-  background: var(--live-fog);
+  box-shadow: inset 0 2px 0 var(--control-track);
+  background: var(--control-fog);
 }
 .drag-handle {
   color: var(--faint);
@@ -1013,7 +1014,7 @@ small { font-size: 12.5px; }
   color: var(--silver);
 }
 .option[data-highlighted] { background: var(--active-pill); color: #ffffff; }
-.option .icon { width: 14px; height: 14px; color: var(--live); }
+.option .icon { width: 14px; height: 14px; color: var(--ink); }
 
 /* ==========================================================================
    Appearance Preview Stage, Segmented Controls, Presets & Sliders
@@ -1552,7 +1553,7 @@ small { font-size: 12.5px; }
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--live);
+  background: var(--control-active);
   flex: none;
 }
 
@@ -1569,7 +1570,7 @@ small { font-size: 12.5px; }
 .percent input { width: 60px; text-align: right; font-variant-numeric: tabular-nums; }
 .slider { display: flex; align-items: center; position: relative; height: 28px; margin: 0 4px; touch-action: none; user-select: none; cursor: pointer; }
 .slider-track { flex: 1; position: relative; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }
-.slider-range { position: absolute; height: 100%; border-radius: inherit; background: var(--live); }
+.slider-range { position: absolute; height: 100%; border-radius: inherit; background: var(--control-track); }
 .slider-thumb {
   display: block;
   width: 16px;
@@ -1599,7 +1600,7 @@ small { font-size: 12.5px; }
   width: 18px;
   display: inline-grid;
   place-items: center;
-  color: var(--live);
+  color: var(--ink);
 }
 
 .notice:not(:empty), .error { margin-top: 18px; font-size: 13.5px; }
