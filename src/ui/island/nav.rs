@@ -212,6 +212,16 @@ pub(super) fn rebuild() {
                         action: Action::Open(entry),
                     }
                 }
+                Shortcut::System(sys) => Row {
+                    title,
+                    detail: sys.detail(lang).into(),
+                    symbol: art::Symbol::System(*sys),
+                    accent: SYSTEM_HUE,
+                    count: None,
+                    pinned_badge: in_drawer && is_pinned_on_bar(&entry),
+                    empty: false,
+                    action: Action::Open(entry),
+                },
             }
         };
         {
@@ -302,6 +312,13 @@ pub(super) fn rebuild() {
                     for g in data.groups() {
                         if data.group_name(g, lang).to_lowercase().contains(&needle) {
                             matches.push(make_row(Shortcut::Group(g), None, true));
+                        }
+                    }
+                    for sys in collection::SystemShortcut::ALL {
+                        let zh = sys.name(crate::language::Language::Chinese).to_lowercase();
+                        let en = sys.name(crate::language::Language::English).to_lowercase();
+                        if zh.contains(&needle) || en.contains(&needle) {
+                            matches.push(make_row(Shortcut::System(sys), None, true));
                         }
                     }
                     matches
@@ -437,6 +454,11 @@ pub(super) fn activate(hwnd: HWND, id: i32) -> io::Result<()> {
             collapse(hwnd);
             return Ok(());
         }
+        Action::Open(Shortcut::System(sys)) => {
+            open_system(hwnd, sys)?;
+            collapse(hwnd);
+            return Ok(());
+        }
     }
     unsafe {
         windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(GetDlgItem(
@@ -520,6 +542,34 @@ mod tests {
         rebuild();
         assert_eq!(len(), 1);
         assert_eq!(button_row(GROUP_FIRST).unwrap().title, "Architecture.pdf");
+        search_clear();
+        VIEW.set(View::Home);
+    }
+
+    #[test]
+    fn system_shortcuts_appear_on_bar_and_in_bilingual_search() {
+        let mut data = Settings::default();
+        data.bar = vec![
+            Shortcut::System(collection::SystemShortcut::ThisPc),
+            Shortcut::System(collection::SystemShortcut::RecycleBin),
+        ];
+        VIEW.set(View::Home);
+        DATA.replace(data);
+        rebuild();
+        let pc = button_row(FIRST).unwrap();
+        let bin = button_row(FIRST + 1).unwrap();
+        assert!(pc.symbol == art::Symbol::System(collection::SystemShortcut::ThisPc));
+        assert!(bin.symbol == art::Symbol::System(collection::SystemShortcut::RecycleBin));
+        assert_eq!(pc.accent, SYSTEM_HUE);
+        assert!(pc.count.is_none());
+
+        SEARCH_QUERY.replace("recycle".into());
+        VIEW.set(View::Search);
+        rebuild();
+        assert_eq!(len(), 1);
+        let found = button_row(GROUP_FIRST).unwrap();
+        assert!(found.action == Action::Open(Shortcut::System(collection::SystemShortcut::RecycleBin)));
+        assert!(found.pinned_badge);
         search_clear();
         VIEW.set(View::Home);
     }

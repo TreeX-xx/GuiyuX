@@ -53,11 +53,69 @@ pub enum Group {
     Folder(u64),
 }
 pub const OTHER: Group = Group::Builtin(Category::Other);
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum SystemShortcut {
+    ThisPc,
+    RecycleBin,
+    ControlPanel,
+    WindowsSettings,
+    Network,
+    Downloads,
+}
+
+impl SystemShortcut {
+    pub const ALL: [Self; 6] = [
+        Self::ThisPc,
+        Self::RecycleBin,
+        Self::ControlPanel,
+        Self::WindowsSettings,
+        Self::Network,
+        Self::Downloads,
+    ];
+
+    pub fn name(self, lang: Language) -> &'static str {
+        match self {
+            Self::ThisPc => lang.pick("此电脑", "This PC"),
+            Self::RecycleBin => lang.pick("回收站", "Recycle Bin"),
+            Self::ControlPanel => lang.pick("控制面板", "Control Panel"),
+            Self::WindowsSettings => lang.pick("Windows 设置", "Windows Settings"),
+            Self::Network => lang.pick("网络", "Network"),
+            Self::Downloads => lang.pick("下载", "Downloads"),
+        }
+    }
+
+    pub fn detail(self, lang: Language) -> &'static str {
+        match self {
+            Self::ThisPc => lang.pick("系统入口 · 磁盘与设备", "System · Drives & devices"),
+            Self::RecycleBin => lang.pick("系统入口 · 已删除项目", "System · Deleted items"),
+            Self::ControlPanel => lang.pick("系统入口 · 传统系统设置", "System · Classic settings"),
+            Self::WindowsSettings => {
+                lang.pick("系统入口 · Windows 系统设置", "System · System settings")
+            }
+            Self::Network => lang.pick("系统入口 · 局域网与共享", "System · Local network"),
+            Self::Downloads => lang.pick("系统入口 · 下载目录", "System · Downloads folder"),
+        }
+    }
+
+    pub fn target(self) -> &'static str {
+        match self {
+            Self::ThisPc => "shell:MyComputerFolder",
+            Self::RecycleBin => "shell:RecycleBinFolder",
+            Self::ControlPanel => "shell:ControlPanelFolder",
+            Self::WindowsSettings => "ms-settings:",
+            Self::Network => "shell:NetworkPlacesFolder",
+            Self::Downloads => "shell:Downloads",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Shortcut {
     Group(Group),
     Item(PathBuf),
+    System(SystemShortcut),
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Item {
@@ -131,6 +189,7 @@ impl Settings {
         match entry {
             Shortcut::Group(g) => self.group_name(*g, lang),
             Shortcut::Item(p) => file_name(p),
+            Shortcut::System(s) => s.name(lang).to_owned(),
         }
     }
     pub fn groups(&self) -> impl Iterator<Item = Group> + '_ {
@@ -448,6 +507,28 @@ mod tests {
             ("random.exe", Category::Other),
         ] {
             assert_eq!(classify::classify(&dir.path().join(name), &[]), cat);
+        }
+    }
+
+    #[test]
+    fn system_shortcuts_pin_serialize_and_translate() {
+        let mut s = Settings::default();
+        let pc = Shortcut::System(SystemShortcut::ThisPc);
+        let bin = Shortcut::System(SystemShortcut::RecycleBin);
+        s.pin(pc.clone(), 0);
+        s.pin(bin.clone(), 1);
+        assert_eq!(s.bar[0], pc);
+        assert_eq!(s.bar[1], bin);
+        assert_eq!(s.title(&pc, Language::Chinese), "此电脑");
+        assert_eq!(s.title(&pc, Language::English), "This PC");
+        assert_eq!(s.title(&bin, Language::Chinese), "回收站");
+        assert_eq!(s.title(&bin, Language::English), "Recycle Bin");
+        let restored: Settings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(s, restored);
+        for sys in SystemShortcut::ALL {
+            assert!(!sys.target().is_empty());
+            assert!(!sys.detail(Language::Chinese).is_empty());
+            assert!(!sys.detail(Language::English).is_empty());
         }
     }
 }

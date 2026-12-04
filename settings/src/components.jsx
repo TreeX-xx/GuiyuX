@@ -107,6 +107,47 @@ const glyphs = {
     </>
   ),
 
+  // Built-in Windows system shortcuts (1:1 with src/ui/island/art.rs)
+  system_this_pc: (
+    <>
+      <rect x="3" y="4" width="18" height="11" rx="2" />
+      <path d="M12 15v4M8 19h8" />
+    </>
+  ),
+  system_recycle_bin: (
+    <>
+      <path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13M10 11v5M14 11v5" />
+    </>
+  ),
+  system_control_panel: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="15" r="1.5" />
+      <path d="M13 14l4-5M12 6v1.2M7 9l1 1" />
+    </>
+  ),
+  system_windows_settings: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="6" rx="3" />
+      <circle cx="16.75" cy="7.5" r="1.65" />
+      <rect x="3.5" y="13.5" width="17" height="6" rx="3" />
+      <circle cx="7.25" cy="16.5" r="1.65" />
+    </>
+  ),
+  system_network: (
+    <>
+      <rect x="9.5" y="3" width="5" height="5" rx="1.2" />
+      <rect x="3.5" y="16" width="5" height="5" rx="1.2" />
+      <rect x="15.5" y="16" width="5" height="5" rx="1.2" />
+      <path d="M12 8v4M6 16v-4h12v4" />
+    </>
+  ),
+  system_downloads: (
+    <>
+      <path d="M12 4v11M8 11l4 4 4-4M4 15v4h16v-4" />
+    </>
+  ),
+
   // Island controls & dock collapse marks
   more: (
     <>
@@ -208,11 +249,13 @@ export function groupHue(group) {
 
 export function shortcutIconName(row) {
   if (row.key.group) return groupIconName(row.key.group);
+  if (row.key.system) return `system_${row.key.system}`;
   return row.directory ? "directory" : "file";
 }
 
 export function shortcutHue(row) {
   if (row.key.group) return groupHue(row.key.group);
+  if (row.key.system) return "system";
   return row.directory ? "folders" : undefined;
 }
 

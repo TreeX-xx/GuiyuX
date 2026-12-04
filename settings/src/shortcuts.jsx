@@ -13,6 +13,8 @@ export default function Shortcuts({ state, run, failed }) {
 
   const pinnedRows = state.bar.filter(r => r.pinned);
   const unpinnedRows = state.bar.filter(r => !r.pinned);
+  const systemShortcuts = state.systemShortcuts ?? [];
+  const pinnedSystemCount = systemShortcuts.filter(r => r.pinned).length;
   const customFolders = state.groups.filter(g => g.key.folder != null);
   const localPaths = state.bar.filter(r => r.key.item != null);
   const saved = t("快捷栏已保存", "Shortcuts saved");
@@ -127,6 +129,7 @@ export default function Shortcuts({ state, run, failed }) {
                       )}
                     </div>
                     {row.key.item && <small className="row-sub" title={row.key.item}>{row.key.item}</small>}
+                    {row.key.system && row.detail && <small className="row-sub">{row.detail}</small>}
                   </div>
                   <div className="actions">
                     <ToolButton
@@ -177,6 +180,42 @@ export default function Shortcuts({ state, run, failed }) {
                 <ShortcutIcon row={row} />
                 <span>{row.title}</span>
                 <Icon name="plus" className="chip-plus" />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {systemShortcuts.length > 0 && (
+        <section className="section-block">
+          <div className="section-head">
+            <div className="section-heading">
+              <h2>{t("系统快捷入口", "System shortcuts")}</h2>
+              <span className="heading-meta">
+                {pinnedSystemCount} / {systemShortcuts.length}
+              </span>
+            </div>
+            <small>
+              {t(
+                "收起桌面图标后仍可一键打开此电脑、回收站等系统位置",
+                "Open This PC, Recycle Bin, and other Windows locations even when desktop icons are hidden"
+              )}
+            </small>
+          </div>
+          <div className="filter-pills" role="group" aria-label={t("系统快捷入口", "System shortcuts")}>
+            {systemShortcuts.map(row => (
+              <button
+                key={row.id}
+                type="button"
+                className="filter-pill pin-chip"
+                data-hue="system"
+                aria-pressed={row.pinned}
+                title={row.detail}
+                onClick={() => run({ type: "pin", key: row.key, pinned: !row.pinned }, saved)}
+              >
+                <ShortcutIcon row={row} />
+                <span>{row.title}</span>
+                <Icon name={row.pinned ? "check" : "plus"} className={row.pinned ? "chip-check" : "chip-plus"} />
               </button>
             ))}
           </div>

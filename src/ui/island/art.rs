@@ -38,6 +38,7 @@ impl Panel {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::ui) enum Symbol {
     Category(crate::collection::Category),
+    System(crate::collection::SystemShortcut),
     CustomFolder,
     Directory,
     File,
@@ -292,6 +293,44 @@ fn mark(dc: HDC, symbol: Symbol, cx: f32, cy: f32, size: f32) {
             Symbol::Search => {
                 rect(4., 4., 16., 16., 12.);
                 line(&[(15, 15), (20, 20)]);
+            }
+            // Built-in Windows system location shortcuts (1:1 with settings/src/components.jsx).
+            Symbol::System(crate::collection::SystemShortcut::ThisPc) => {
+                rect(3., 4., 21., 15., 2.);
+                line(&[(12, 15), (12, 19)]);
+                line(&[(8, 19), (16, 19)]);
+            }
+            Symbol::System(crate::collection::SystemShortcut::RecycleBin) => {
+                line(&[(4, 7), (20, 7)]);
+                line(&[(9, 7), (9, 4), (15, 4), (15, 7)]);
+                line(&[(6, 7), (7, 20), (17, 20), (18, 7)]);
+                line(&[(10, 11), (10, 16)]);
+                line(&[(14, 11), (14, 16)]);
+            }
+            Symbol::System(crate::collection::SystemShortcut::ControlPanel) => {
+                rect(3., 3., 21., 21., 18.);
+                rect(10.5, 13.5, 13.5, 16.5, 3.);
+                line(&[(13, 14), (17, 9)]);
+                line(&[(12, 6), (12, 7)]);
+                line(&[(7, 9), (8, 10)]);
+            }
+            Symbol::System(crate::collection::SystemShortcut::WindowsSettings) => {
+                rect(3.5, 4.5, 20.5, 10.5, 6.);
+                rect(15., 5.75, 18.5, 9.25, 3.5);
+                rect(3.5, 13.5, 20.5, 19.5, 6.);
+                rect(5.5, 14.75, 9., 18.25, 3.5);
+            }
+            Symbol::System(crate::collection::SystemShortcut::Network) => {
+                rect(9.5, 3., 14.5, 8., 2.);
+                rect(3.5, 16., 8.5, 21., 2.);
+                rect(15.5, 16., 20.5, 21., 2.);
+                line(&[(12, 8), (12, 12)]);
+                line(&[(6, 16), (6, 12), (18, 12), (18, 16)]);
+            }
+            Symbol::System(crate::collection::SystemShortcut::Downloads) => {
+                line(&[(12, 4), (12, 15)]);
+                line(&[(8, 11), (12, 15), (16, 11)]);
+                line(&[(4, 15), (4, 19), (20, 19), (20, 15)]);
             }
         }
         RestoreDC(dc, state);

@@ -17,6 +17,7 @@ pub(super) const MUTED: u32 = 0x8e9099;
 pub(super) const SILVER: u32 = 0xc9cbd3;
 pub(super) const ACCENT: u32 = 0x7b6cff;
 pub(super) const CUSTOM_FOLDER_HUE: u32 = 0xd69e5c;
+pub(super) const SYSTEM_HUE: u32 = 0x62a8d8;
 // Desaturated, calm category tints for subtle icon squircles and selection pills.
 pub(super) const HUES: [u32; 11] = [
     0x689de0, // Office

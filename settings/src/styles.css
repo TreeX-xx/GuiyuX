@@ -39,6 +39,7 @@
 [data-hue=archives] { --hue: #d4ac56; }
 [data-hue=folders] { --hue: #5cb88a; }
 [data-hue=customFolder] { --hue: #d69e5c; }
+[data-hue=system] { --hue: #62a8d8; }
 [data-hue=other] { --hue: #8a8d96; }
 
 * { box-sizing: border-box; }
@@ -401,6 +402,7 @@ small { font-size: 12.5px; }
   background: var(--elevated);
 }
 .chip-plus { width: 13px; height: 13px; color: var(--muted) !important; margin-left: 2px; }
+.chip-check { width: 13px; height: 13px; color: var(--live) !important; margin-left: 2px; }
 
 /* Borderless editorial KPI row */
 .metrics-row {

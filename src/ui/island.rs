@@ -700,7 +700,9 @@ fn draw(d: &DRAWITEMSTRUCT, ink: HDC) {
         let x = (r.right - icon_side) / 2;
         let y = (r.bottom - label_height - icon_side) / 2 + 1;
         let icon_color = match row.symbol {
-            art::Symbol::Category(_) | art::Symbol::CustomFolder => bright(row.accent, 0.20),
+            art::Symbol::Category(_) | art::Symbol::CustomFolder | art::Symbol::System(_) => {
+                bright(row.accent, 0.20)
+            }
             art::Symbol::More | art::Symbol::Less if selected => bright(ACCENT, 0.25),
             _ => SILVER,
         };
@@ -761,9 +763,9 @@ fn receive_drop(handle: HDROP) -> io::Result<()> {
     drag::place_paths(&items, drag::placement(at))
 }
 
-fn open_item(hwnd: HWND, item: &std::path::Path) -> io::Result<()> {
+fn open_target(hwnd: HWND, target: &std::ffi::OsStr) -> io::Result<()> {
     unsafe {
-        let path: Vec<_> = item.as_os_str().encode_wide().chain(Some(0)).collect();
+        let path: Vec<_> = target.encode_wide().chain(Some(0)).collect();
         let result = ShellExecuteW(
             hwnd,
             wide("open").as_ptr(),
@@ -780,6 +782,14 @@ fn open_item(hwnd: HWND, item: &std::path::Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+fn open_item(hwnd: HWND, item: &std::path::Path) -> io::Result<()> {
+    open_target(hwnd, item.as_os_str())
+}
+
+fn open_system(hwnd: HWND, system: collection::SystemShortcut) -> io::Result<()> {
+    open_target(hwnd, std::ffi::OsStr::new(system.target()))
 }
 
 fn schedule_frame(hwnd: HWND) {

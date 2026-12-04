@@ -88,7 +88,10 @@ fn hit(point: POINT) -> Hit {
                 (point.x, r.left, r.right)
             };
             let after = at >= end - 8;
-            if after || at < start + 8 || matches!(row.action, Action::Open(Shortcut::Item(_))) {
+            if after
+                || at < start + 8
+                || matches!(row.action, Action::Open(Shortcut::Item(_) | Shortcut::System(_)))
+            {
                 let edge = if after { end - 3 } else { start + 1 };
                 let line = if vertical {
                     area(r.left + 7, edge, r.right - 7, edge + 2)
@@ -113,6 +116,7 @@ fn hit(point: POINT) -> Hit {
                 place: Placement::InGroup(g, None),
                 ..Hit::default()
             },
+            Action::Open(Shortcut::System(_)) => Hit::default(),
             Action::Open(Shortcut::Item(path)) => {
                 if let View::Group(g) = VIEW.get()
                     && id >= GROUP_FIRST
@@ -350,7 +354,7 @@ pub(super) fn internal_move(hwnd: HWND, msg: u32, lp: LPARAM) -> bool {
             cancel();
             if inside(p) {
                 let result = match (key, target) {
-                    (key @ Shortcut::Group(_), Placement::Pin(at)) => {
+                    (key @ (Shortcut::Group(_) | Shortcut::System(_)), Placement::Pin(at)) => {
                         collection::update(|s| s.pin(key, at)).and_then(|_| {
                             settings::notify();
                             collection_changed()

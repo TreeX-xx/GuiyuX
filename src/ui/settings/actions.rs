@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    collection::{Group, Placement, Rule, RuleKind, Shortcut, desktop},
+    collection::{Group, Placement, Rule, RuleKind, Shortcut, SystemShortcut, desktop},
     config::{Appearance, DockEdge, DockMode, Settings},
     language::Language,
     startup,
@@ -117,8 +117,31 @@ fn snapshot(s: &Settings, auto_start: bool) -> Value {
                 .map_or_else(|| path.is_dir(), |item| item.directory),
             _ => false,
         };
-        json!({"key": key, "title": s.title(key, lang), "pinned": i < s.bar.len(), "directory": directory})
+        let detail = match key {
+            Shortcut::System(sys) => Some(sys.detail(lang)),
+            _ => None,
+        };
+        json!({
+            "key": key,
+            "title": s.title(key, lang),
+            "pinned": i < s.bar.len(),
+            "directory": directory,
+            "detail": detail,
+        })
     }).collect();
+    let system_shortcuts: Vec<_> = SystemShortcut::ALL
+        .into_iter()
+        .map(|sys| {
+            let key = Shortcut::System(sys);
+            json!({
+                "key": key,
+                "id": sys,
+                "title": sys.name(lang),
+                "detail": sys.detail(lang),
+                "pinned": s.bar.contains(&key),
+            })
+        })
+        .collect();
     let items: Vec<_> = s
         .items
         .iter()
@@ -136,6 +159,7 @@ fn snapshot(s: &Settings, auto_start: bool) -> Value {
         "language":lang, "locale": if lang.is_chinese() {"zh-CN"} else {"en"},
         "systemLanguage": Language::System.native_name(), "appearance":s.appearance,
         "dock":s.dock, "autoSort":s.auto_sort, "autoStart":auto_start, "groups":groups, "bar":bar,
+        "systemShortcuts":system_shortcuts,
         "barCapacity":collection::BAR_CAPACITY, "rules":s.rules, "items":items
     })
 }
@@ -421,6 +445,21 @@ mod tests {
         assert_eq!(rows.len(), state["groups"].as_array().unwrap().len());
         assert!(rows[1..].iter().all(|row| row["pinned"] == false));
         assert_eq!(state["groups"][0]["key"], json!({"builtin": "office"}));
+        let sys = state["systemShortcuts"].as_array().unwrap();
+        assert_eq!(sys.len(), SystemShortcut::ALL.len());
+        assert_eq!(sys[0]["key"], json!({"system": "this_pc"}));
+        assert_eq!(sys[0]["title"], "This PC");
+        assert_eq!(sys[0]["pinned"], false);
+
+        settings.pin(Shortcut::System(SystemShortcut::RecycleBin), 0);
+        let pinned_state = snapshot(&settings, false);
+        assert_eq!(
+            pinned_state["bar"][0]["key"],
+            json!({"system": "recycle_bin"})
+        );
+        assert_eq!(pinned_state["bar"][0]["title"], "Recycle Bin");
+        assert_eq!(pinned_state["bar"][0]["pinned"], true);
+        assert_eq!(pinned_state["systemShortcuts"][1]["pinned"], true);
     }
 
     #[test]
